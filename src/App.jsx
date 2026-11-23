@@ -1,13 +1,12 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { 
   Activity, Droplets, Dumbbell, Utensils, Bot, Settings, 
-  CheckCircle2, Circle, Play, Pause, RotateCcw, Plus, 
-  Coffee, AlertTriangle, ShieldCheck, Calendar, TrendingDown,
-  Bell, Database, Key, Copy, Check, Send, Video, Flame
+  CheckCircle2, Circle, RefreshCw, Coffee, AlertTriangle, 
+  ShieldCheck, TrendingDown, Bell, Database, Key, Copy, 
+  Check, Send, Video, Flame
 } from 'lucide-react';
 import { createClient } from '@supabase/supabase-js';
 
-// --- SABİT VERİLER: PROGRAM, VİDEOLAR VE BESLENME ---
 const PHYSIO_EXERCISES = [
   {
     id: 'physio_1',
@@ -123,29 +122,28 @@ export default function App() {
   const todayName = DAYS_LIST[new Date().getDay()];
   const todayDateStr = new Date().toISOString().split('T')[0];
 
-  // --- STATE YÖNETİMİ ---
   const [activeTab, setActiveTab] = useState('dashboard');
   const [selectedDay, setSelectedDay] = useState(todayName);
   const [showSettings, setShowSettings] = useState(false);
   const [copiedSql, setCopiedSql] = useState(false);
+  const [cloudStatus, setCloudStatus] = useState('offline'); // 'offline' | 'syncing' | 'connected' | 'error'
+  const [cloudErrorMsg, setCloudErrorMsg] = useState('');
 
-  // Supabase & Gemini Ayarları
   const [config, setConfig] = useState(() => {
     const saved = localStorage.getItem('rehab_coach_config');
     return saved ? JSON.parse(saved) : { supabaseUrl: '', supabaseKey: '', geminiKey: '' };
   });
 
-  // Günlük Sağlık & İlerleme Verileri
   const [state, setState] = useState(() => {
     const saved = localStorage.getItem('rehab_coach_state');
     const defaultState = {
       lastDate: todayDateStr,
+      updatedAt: 0,
       pain: { knee: 2, achilles: 3, wrist: 1 },
       waterMl: 0,
       waterTargetMl: 3000,
       coffeeCount: 0,
       completedItems: {},
-      weights: [{ date: todayDateStr, weight: 97.0, waist: 104 }],
       exerciseNotes: {}
     };
     if (!saved) return defaultState;
@@ -163,11 +161,9 @@ export default function App() {
     return parsed;
   });
 
-  // Sayaç State
   const [timer, setTimer] = useState({ active: false, seconds: 0, label: '' });
   const timerRef = useRef(null);
 
-  // AI Koç Sohbet State
   const [chatInput, setChatInput] = useState('');
   const [chatLoading, setChatLoading] = useState(false);
   const [messages, setMessages] = useState([
@@ -177,51 +173,107 @@ export default function App() {
     }
   ]);
 
-  // --- SUPABASE SENKRONİZASYON ---
-  useEffect(() => {
-    localStorage.setItem('rehab_coach_state', JSON.stringify(state));
-    if (config.supabaseUrl && config.supabaseKey) {
-      syncToSupabase(state);
-    }
-  }, [state]);
-
-  useEffect(() => {
-    if (config.supabaseUrl && config.supabaseKey) {
-      loadFromSupabase();
-    }
-  }, [config.supabaseUrl, config.supabaseKey]);
-
   const getSupabase = () => {
-    if (!config.supabaseUrl || !config.supabaseKey) return null;
+    const url = config.supabaseUrl?.trim();
+    const key = config.supabaseKey?.trim();
+    if (!url || !key) return null;
     try {
-      return createClient(config.supabaseUrl, config.supabaseKey);
+      return createClient(url, key);
     } catch {
       return null;
     }
   };
 
-  const loadFromSupabase = async () => {
+  // Buluttan Veri Çekme Fonksiyonu
+  const pullFromCloud = async (silent = false) => {
     const supabase = getSupabase();
-    if (!supabase) return;
-    const { data } = await supabase
-      .from('user_rehab_state')
-      .select('data')
-      .eq('id', 'primary_user')
-      .single();
-    if (data?.data) {
-      setState((prev) => ({ ...prev, ...data.data }));
+    if (!supabase) {
+      setCloudStatus('offline');
+      return;
+    }
+    if (!silent) setCloudStatus('syncing');
+    try {
+      const { data, error } = await supabase
+        .from('user_rehab_state')
+        .select('data')
+        .eq('id', 'primary_user')
+        .maybeSingle();
+
+      if (error) {
+        setCloudStatus('error');
+        setCloudErrorMsg(error.message);
+        return;
+      }
+
+      setCloudStatus('connected');
+      setCloudErrorMsg('');
+
+      if (data?.data) {
+        const remote = data.data;
+        setState((local) => {
+          // Eğer buluttaki veri daha yeniyse yerel veriyi güncelle
+          if ((remote.updatedAt || 0) > (local.updatedAt || 0)) {
+            const merged = remote.lastDate !== todayDateStr
+              ? { ...remote, lastDate: todayDateStr, waterMl: 0, waterTargetMl: 3000, coffeeCount: 0, completedItems: {} }
+              : remote;
+            localStorage.setItem('rehab_coach_state', JSON.stringify(merged));
+            return merged;
+          }
+          return local;
+        });
+      }
+    } catch (err) {
+      setCloudStatus('error');
+      setCloudErrorMsg(err.message);
     }
   };
 
-  const syncToSupabase = async (newState) => {
+  // Buluta Veri Yazma Fonksiyonu
+  const pushToCloud = async (newState) => {
+    localStorage.setItem('rehab_coach_state', JSON.stringify(newState));
     const supabase = getSupabase();
     if (!supabase) return;
-    await supabase
-      .from('user_rehab_state')
-      .upsert({ id: 'primary_user', data: newState, updated_at: new Date().toISOString() });
+    setCloudStatus('syncing');
+    try {
+      const { error } = await supabase
+        .from('user_rehab_state')
+        .upsert({
+          id: 'primary_user',
+          data: newState,
+          updated_at: new Date().toISOString()
+        }, { onConflict: 'id' });
+
+      if (error) {
+        setCloudStatus('error');
+        setCloudErrorMsg(error.message);
+      } else {
+        setCloudStatus('connected');
+        setCloudErrorMsg('');
+      }
+    } catch (err) {
+      setCloudStatus('error');
+      setCloudErrorMsg(err.message);
+    }
   };
 
-  // --- SAYAÇ MANTIĞI ---
+  // İlk açılışta ve her 10 saniyede bir bulutu kontrol et
+  useEffect(() => {
+    pullFromCloud();
+    const interval = setInterval(() => pullFromCloud(true), 10000);
+    return () => clearInterval(interval);
+  }, [config.supabaseUrl, config.supabaseKey]);
+
+  // State güncelleyici yardımcı (hem yereli hem bulutu günceller)
+  const updateStateAndSync = (updater) => {
+    setState((prev) => {
+      const next = typeof updater === 'function' ? updater(prev) : updater;
+      const stamped = { ...next, updatedAt: Date.now() };
+      pushToCloud(stamped);
+      return stamped;
+    });
+  };
+
+  // Sayaç Mantığı
   useEffect(() => {
     if (timer.active && timer.seconds > 0) {
       timerRef.current = setTimeout(() => {
@@ -229,47 +281,37 @@ export default function App() {
       }, 1000);
     } else if (timer.active && timer.seconds === 0) {
       setTimer((t) => ({ ...t, active: false }));
-      playBeep();
+      try {
+        const ctx = new (window.AudioContext || window.webkitAudioContext)();
+        const osc = ctx.createOscillator();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(880, ctx.currentTime);
+        osc.connect(ctx.destination);
+        osc.start();
+        osc.stop(ctx.currentTime + 0.3);
+      } catch {}
     }
     return () => clearTimeout(timerRef.current);
   }, [timer]);
 
-  const startTimer = (seconds, label) => {
-    setTimer({ active: true, seconds, label });
-  };
+  const startTimer = (seconds, label) => setTimer({ active: true, seconds, label });
 
-  const playBeep = () => {
-    try {
-      const ctx = new (window.AudioContext || window.webkitAudioContext)();
-      const osc = ctx.createOscillator();
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(880, ctx.currentTime);
-      osc.connect(ctx.destination);
-      osc.start();
-      osc.stop(ctx.currentTime + 0.3);
-    } catch {}
-  };
-
-  // --- YARDIMCI FONKSİYONLAR ---
   const toggleComplete = (id) => {
-    setState((prev) => ({
+    updateStateAndSync((prev) => ({
       ...prev,
-      completedItems: {
-        ...prev.completedItems,
-        [id]: !prev.completedItems[id]
-      }
+      completedItems: { ...prev.completedItems, [id]: !prev.completedItems[id] }
     }));
   };
 
   const addWater = (ml) => {
-    setState((prev) => ({
+    updateStateAndSync((prev) => ({
       ...prev,
       waterMl: Math.max(0, prev.waterMl + ml)
     }));
   };
 
   const addCoffeeTax = (label) => {
-    setState((prev) => ({
+    updateStateAndSync((prev) => ({
       ...prev,
       coffeeCount: prev.coffeeCount + 1,
       waterTargetMl: prev.waterTargetMl + 250
@@ -290,7 +332,7 @@ export default function App() {
     }
   };
 
-  // --- GEMINI AI KOÇ SORGUSU ---
+  // Gemini AI Koç Sorgusu (Yedekli Model ve Detaylı Hata Yönetimi)
   const handleSendChat = async () => {
     if (!chatInput.trim()) return;
     const userMsg = chatInput;
@@ -298,26 +340,21 @@ export default function App() {
     setChatInput('');
     setChatLoading(true);
 
-    if (!config.geminiKey) {
-      setTimeout(() => {
-        setMessages((prev) => [
-          ...prev,
-          {
-            role: 'assistant',
-            text: 'Sağ üstteki Ayarlar (⚙️) menüsünden ücretsiz Gemini API anahtarını girdiğinde; bugünkü ağrı skorlarını (Diz: ' +
-              state.pain.knee + '/10, Aşil: ' + state.pain.achilles + '/10) ve su tüketimini (' + state.waterMl + ' ml) analiz ederek canlı yanıt verebilirim!'
-          }
-        ]);
-        setChatLoading(false);
-      }, 500);
+    const apiKey = config.geminiKey?.trim();
+    if (!apiKey) {
+      setMessages((prev) => [
+        ...prev,
+        { role: 'assistant', text: 'Sağ üstteki Ayarlar (⚙️) menüsünden Gemini API anahtarını girip kaydetmelisin.' }
+      ]);
+      setChatLoading(false);
       return;
     }
 
-    try {
-      const systemContext = `Sen profesyonel bir fizik tedavi ve fitness koçusun. Danışanın özellikleri: 1.73 boy, 97 kg (göbek yağlarını eritip kaslanmak istiyor). Sakatlıkları: 1) Sol diz menisküs (max 45 derece bükülme sınırı var, tam squat/koşu yasak), 2) İki ayakta Haglund deformitesi / Aşil tendiniti (merdiven kenarı heel drop ve koşu yasak, düz zeminde izometrik calf raise ve yüksek sele bisiklet uygun), 3) Sağ el bileğinde eski çatlak hassasiyeti (push-up bar ve neutral grip kullanıyor). Bugünkü ağrı skorları (1-10): Sol diz ${state.pain.knee}, Aşil ${state.pain.achilles}, Sağ bilek ${state.pain.wrist}. Bugünkü su tüketimi: ${state.waterMl}/${state.waterTargetMl} ml. Kısa, net ve uygulanabilir yanıt ver.`;
+    const systemContext = `Sen profesyonel bir fizik tedavi ve fitness koçusun. Danışan: 1.73 boy, 97 kg (hedef: göbek yağlarını eritip kaslanmak). Sakatlıklar: 1) Sol diz menisküs (max 45 derece bükülme sınırı, koşu/tam squat yasak), 2) İki ayakta Haglund/Aşil tendiniti (merdiven heel drop ve koşu yasak, düz zemin izometrik calf raise ve yüksek sele bisiklet uygun), 3) Sağ el bileği eski çatlak (push-up bar ve neutral grip kullanıyor). Bugünkü ağrı skorları (1-10): Sol diz ${state.pain.knee}, Aşil ${state.pain.achilles}, Sağ bilek ${state.pain.wrist}. Bugünkü su tüketimi: ${state.waterMl}/${state.waterTargetMl} ml. Kısa, net ve uygulanabilir yanıt ver.`;
 
+    const tryGeminiModel = async (modelName) => {
       const res = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${config.geminiKey}`,
+        `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent?key=${encodeURIComponent(apiKey)}`,
         {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -326,11 +363,25 @@ export default function App() {
           })
         }
       );
-      const data = await res.json();
-      const reply = data?.candidates?.[0]?.content?.parts?.[0]?.text || 'Yanıt alınamadı, API anahtarını kontrol et.';
-      setMessages((prev) => [...prev, { role: 'assistant', text: reply }]);
+      return await res.json();
+    };
+
+    try {
+      let data = await tryGeminiModel('gemini-2.5-flash');
+      if (data?.error) {
+        data = await tryGeminiModel('gemini-2.0-flash');
+      }
+      if (data?.error) {
+        setMessages((prev) => [
+          ...prev,
+          { role: 'assistant', text: `Google API Hatası: ${data.error.message} (Lütfen Ayarlar'dan API anahtarını başında/sonunda boşluk olmadan yeniden yapıştır).` }
+        ]);
+      } else {
+        const reply = data?.candidates?.[0]?.content?.parts?.[0]?.text || 'Boş yanıt döndü, tekrar dene.';
+        setMessages((prev) => [...prev, { role: 'assistant', text: reply }]);
+      }
     } catch (err) {
-      setMessages((prev) => [...prev, { role: 'assistant', text: 'Bağlantı hatası: ' + err.message }]);
+      setMessages((prev) => [...prev, { role: 'assistant', text: 'Ağ bağlantı hatası: ' + err.message }]);
     } finally {
       setChatLoading(false);
     }
@@ -345,6 +396,7 @@ export default function App() {
   updated_at timestamptz default now()
 );
 alter table user_rehab_state enable row level security;
+drop policy if exists "Public access" on user_rehab_state;
 create policy "Public access" on user_rehab_state for all using (true) with check (true);`;
 
   return (
@@ -357,13 +409,24 @@ create policy "Public access" on user_rehab_state for all using (true) with chec
           </div>
           <div>
             <h1 className="font-bold text-base tracking-tight text-white">Rehab & Fit Koç</h1>
-            <p className="text-xs text-slate-400">{todayName} • Faz 1: Adaptasyon & Onarım</p>
+            <p className="text-xs text-slate-400">{todayName} • Faz 1: Adaptasyon</p>
           </div>
         </div>
         <div className="flex items-center gap-2">
-          <span className={`text-xs px-2.5 py-1 rounded-full border ${config.supabaseUrl ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-400' : 'bg-slate-800 border-slate-700 text-slate-400'}`}>
-            {config.supabaseUrl ? 'Bulut Aktif' : 'Yerel Mod'}
-          </span>
+          <button
+            onClick={() => pullFromCloud()}
+            title="Bulutla Şimdi Eşitle"
+            className={`text-xs px-2.5 py-1.5 rounded-full border flex items-center gap-1.5 transition ${
+              cloudStatus === 'connected'
+                ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-400'
+                : cloudStatus === 'error'
+                ? 'bg-rose-500/10 border-rose-500/30 text-rose-400'
+                : 'bg-slate-800 border-slate-700 text-slate-400'
+            }`}
+          >
+            <RefreshCw className={`w-3 h-3 ${cloudStatus === 'syncing' ? 'animate-spin' : ''}`} />
+            {cloudStatus === 'connected' ? 'Bulut Bağlı' : cloudStatus === 'error' ? 'Hata!' : 'Yerel'}
+          </button>
           <button
             onClick={() => setShowSettings(true)}
             className="p-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 transition"
@@ -372,6 +435,13 @@ create policy "Public access" on user_rehab_state for all using (true) with chec
           </button>
         </div>
       </header>
+
+      {/* SUPABASE HATA UYARISI (VARSA) */}
+      {cloudStatus === 'error' && (
+        <div className="bg-rose-500/10 border-b border-rose-500/30 px-4 py-2 text-xs text-rose-300 text-center">
+          Bulut Senkronizasyon Hatası: {cloudErrorMsg} (Ayarlar'dan URL/Key ve SQL kodunu kontrol et)
+        </div>
+      )}
 
       {/* AKTİF SAYAÇ ÇUBUĞU */}
       {timer.active && (
@@ -392,12 +462,10 @@ create policy "Public access" on user_rehab_state for all using (true) with chec
         </div>
       )}
 
-      {/* ANA İÇERİK ALANI */}
+      {/* ANA İÇERİK */}
       <main className="max-w-3xl mx-auto p-4 space-y-5">
-        {/* 1. SEKME: KONTROL PANELİ */}
         {activeTab === 'dashboard' && (
           <>
-            {/* Sabah Ağrı Skoru Kartı */}
             <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-4">
               <div className="flex items-center justify-between">
                 <h2 className="font-semibold text-sm text-slate-200 flex items-center gap-2">
@@ -435,7 +503,7 @@ create policy "Public access" on user_rehab_state for all using (true) with chec
                       max="10"
                       value={state.pain[item.key]}
                       onChange={(e) =>
-                        setState((prev) => ({
+                        updateStateAndSync((prev) => ({
                           ...prev,
                           pain: { ...prev.pain, [item.key]: Number(e.target.value) }
                         }))
@@ -447,7 +515,6 @@ create policy "Public access" on user_rehab_state for all using (true) with chec
               </div>
             </div>
 
-            {/* Hızlı Su & Kalori Özeti */}
             <div className="grid grid-cols-2 gap-3">
               <div
                 onClick={() => setActiveTab('nutrition')}
@@ -480,7 +547,6 @@ create policy "Public access" on user_rehab_state for all using (true) with chec
               </div>
             </div>
 
-            {/* Günlük Fizik Tedavi Kontrol Listesi */}
             <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-3">
               <div className="flex items-center justify-between">
                 <h2 className="font-semibold text-sm text-white">Günlük Fizik Tedavi Rutini (15 Dk)</h2>
@@ -524,7 +590,6 @@ create policy "Public access" on user_rehab_state for all using (true) with chec
               </div>
             </div>
 
-            {/* Bugünün Spor Özeti */}
             <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 flex items-center justify-between">
               <div>
                 <span className="text-xs text-emerald-400 font-semibold uppercase">Bugünün Programı ({todayName})</span>
@@ -543,10 +608,8 @@ create policy "Public access" on user_rehab_state for all using (true) with chec
           </>
         )}
 
-        {/* 2. SEKME: ANTRENMAN & VİDEOLAR */}
         {activeTab === 'workout' && (
           <div className="space-y-4">
-            {/* Gün Seçici */}
             <div className="flex gap-1.5 overflow-x-auto pb-1">
               {['Pazartesi', 'Salı', 'Çarşamba', 'Perşembe', 'Cuma', 'Cumartesi', 'Pazar'].map((day) => (
                 <button
@@ -561,7 +624,6 @@ create policy "Public access" on user_rehab_state for all using (true) with chec
               ))}
             </div>
 
-            {/* Seçili Günün Fitness Hareketleri */}
             <div className="space-y-3">
               <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4">
                 <h2 className="font-bold text-base text-white">{WORKOUT_DAYS[selectedDay].title}</h2>
@@ -598,13 +660,12 @@ create policy "Public access" on user_rehab_state for all using (true) with chec
                           {ex.note}
                         </p>
 
-                        {/* Ağırlık Notu Girişi */}
                         <input
                           type="text"
                           placeholder="Kullandığın ağırlık / not (Örn: 7.5 kg x 12)"
                           value={state.exerciseNotes[ex.id] || ''}
                           onChange={(e) =>
-                            setState((prev) => ({
+                            updateStateAndSync((prev) => ({
                               ...prev,
                               exerciseNotes: { ...prev.exerciseNotes, [ex.id]: e.target.value }
                             }))
@@ -630,7 +691,6 @@ create policy "Public access" on user_rehab_state for all using (true) with chec
               )}
             </div>
 
-            {/* Günlük Fizik Tedavi Videoları Bölümü */}
             <div className="pt-4 space-y-3">
               <h2 className="font-bold text-sm text-slate-300 uppercase tracking-wider">Her Gün Yapılacak Fizik Tedavi Videoları</h2>
               {PHYSIO_EXERCISES.map((ex) => (
@@ -661,10 +721,8 @@ create policy "Public access" on user_rehab_state for all using (true) with chec
           </div>
         )}
 
-        {/* 3. SEKME: SU & BESLENME */}
         {activeTab === 'nutrition' && (
           <div className="space-y-4">
-            {/* Su & Kahve Vergisi Modülü */}
             <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-4">
               <div className="flex items-center justify-between">
                 <div>
@@ -709,7 +767,6 @@ create policy "Public access" on user_rehab_state for all using (true) with chec
               </div>
             </div>
 
-            {/* 97 Kg Beslenme Planı */}
             <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-3">
               <div className="flex items-center justify-between">
                 <h2 className="font-bold text-sm text-white">Günlük Beslenme Planı (2.250 kcal | 165g Protein)</h2>
@@ -738,7 +795,6 @@ create policy "Public access" on user_rehab_state for all using (true) with chec
           </div>
         )}
 
-        {/* 4. SEKME: GEMINI AI KİŞİSEL KOÇ */}
         {activeTab === 'coach' && (
           <div className="bg-slate-900 border border-slate-800 rounded-2xl flex flex-col h-[72vh]">
             <div className="p-4 border-b border-slate-800 flex items-center justify-between">
@@ -813,7 +869,7 @@ create policy "Public access" on user_rehab_state for all using (true) with chec
         </div>
       </nav>
 
-      {/* AYARLAR VE SUPABASE / GEMINI MODALI */}
+      {/* AYARLAR MODALI */}
       {showSettings && (
         <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
           <div className="bg-slate-900 border border-slate-800 rounded-2xl max-w-lg w-full p-5 space-y-4 max-h-[90vh] overflow-y-auto">
@@ -830,7 +886,7 @@ create policy "Public access" on user_rehab_state for all using (true) with chec
                 <input
                   type="text"
                   value={config.supabaseUrl}
-                  onChange={(e) => setConfig({ ...config, supabaseUrl: e.target.value })}
+                  onChange={(e) => setConfig({ ...config, supabaseUrl: e.target.value.trim() })}
                   placeholder="https://xxxx.supabase.co"
                   className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-white"
                 />
@@ -843,7 +899,7 @@ create policy "Public access" on user_rehab_state for all using (true) with chec
                 <input
                   type="password"
                   value={config.supabaseKey}
-                  onChange={(e) => setConfig({ ...config, supabaseKey: e.target.value })}
+                  onChange={(e) => setConfig({ ...config, supabaseKey: e.target.value.trim() })}
                   placeholder="eyJhbGciOiJIUzI1NiIsInR5cCI6..."
                   className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-white"
                 />
@@ -856,7 +912,7 @@ create policy "Public access" on user_rehab_state for all using (true) with chec
                 <input
                   type="password"
                   value={config.geminiKey}
-                  onChange={(e) => setConfig({ ...config, geminiKey: e.target.value })}
+                  onChange={(e) => setConfig({ ...config, geminiKey: e.target.value.trim() })}
                   placeholder="AIzaSy..."
                   className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-white"
                 />
@@ -892,10 +948,11 @@ create policy "Public access" on user_rehab_state for all using (true) with chec
               onClick={() => {
                 localStorage.setItem('rehab_coach_config', JSON.stringify(config));
                 setShowSettings(false);
+                pushToCloud({ ...state, updatedAt: Date.now() });
               }}
               className="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-sm font-semibold text-white"
             >
-              Ayarları Kaydet ve Eşitle
+              Ayarları Kaydet ve Şimdi Eşitle
             </button>
           </div>
         </div>
