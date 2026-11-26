@@ -6,7 +6,8 @@ import {
   Check, Send, Video, Flame, BarChart3, ClipboardCheck,
   Calendar, ChevronLeft, ChevronRight, RotateCcw, Scale,
   Layers, Share2, ShieldAlert, Plus, Bike, Footprints,
-  ChevronDown, ChevronUp, FileText, TrendingUp
+  ChevronDown, ChevronUp, FileText, TrendingUp, History,
+  Smartphone, Download, Upload, Sparkles
 } from 'lucide-react';
 import { createClient } from '@supabase/supabase-js';
 
@@ -15,6 +16,8 @@ const PHASES = {
     id: 1,
     name: 'Faz 1: Adaptasyon & Doku Onarımı',
     weeks: 'Hafta 1–4',
+    kcalNum: 2250,
+    proteinNum: 165,
     kcal: '2.250 kcal',
     protein: '165g',
     desc: 'Eklem koruma, izometrik güçlenme ve temel metabolik hızlanma.'
@@ -23,6 +26,8 @@ const PHASES = {
     id: 2,
     name: 'Faz 2: Kas İnşası & Kondisyon Artışı',
     weeks: 'Hafta 5–8',
+    kcalNum: 2150,
+    proteinNum: 170,
     kcal: '2.150 kcal',
     protein: '170g',
     desc: 'Set hacmi artışı, kontrollü ağırlık progresyonu ve yağ yakımı.'
@@ -31,6 +36,8 @@ const PHASES = {
     id: 3,
     name: 'Faz 3: Atletik Form & Definisyon',
     weeks: 'Hafta 9–12',
+    kcalNum: 2050,
+    proteinNum: 175,
     kcal: '2.050 kcal',
     protein: '175g',
     desc: 'Maksimum yağ yakımı, yüksek kas dayanıklılığı ve tam eklem stabilitesi.'
@@ -157,6 +164,8 @@ const MEAL_PLAN = [
   {
     id: 'meal_1',
     time: '09:00',
+    kcal: 650,
+    protein: 42,
     title: 'Kahvaltı (~650 kcal | 42g Protein)',
     desc: '4 tam yumurta, 60g beyaz/lor peynir, 2 ince dilim tam buğday ekmek, 8 zeytin, bol yeşillik.',
     alternatives: [
@@ -167,6 +176,8 @@ const MEAL_PLAN = [
   {
     id: 'meal_2',
     time: '13:30',
+    kcal: 700,
+    protein: 55,
     title: 'Öğle Yemeği (~700 kcal | 55g Protein)',
     desc: '200g pişmiş tavuk/hindi/et, 8-10 yk bulgur/basmati, 1 kase yoğurt, zeytinyağlı salata.',
     alternatives: [
@@ -177,6 +188,8 @@ const MEAL_PLAN = [
   {
     id: 'meal_3',
     time: '17:30',
+    kcal: 200,
+    protein: 10,
     title: 'Antrenman Öncesi (~200 kcal | 10g Protein)',
     desc: '1 orta boy muz + 10 çiğ badem + 1 fincan sade filtre/Türk kahvesi.',
     alternatives: [
@@ -187,6 +200,8 @@ const MEAL_PLAN = [
   {
     id: 'meal_4',
     time: '20:00',
+    kcal: 650,
+    protein: 58,
     title: 'Akşam Yemeği (~650 kcal | 58g Protein)',
     desc: '220-250g balık/tavuk/köfte, 1 tabak zeytinyağlı sebze, bol salata. (Ekmek ve pilav YOK).',
     alternatives: [
@@ -197,6 +212,8 @@ const MEAL_PLAN = [
   {
     id: 'meal_5',
     time: '22:00',
+    kcal: 50,
+    protein: 0,
     title: 'Gece Onarım Desteği',
     desc: 'Magnezyum (Sitrat/Glisinat) + 1 fincan papatya/yeşil çay.',
     alternatives: [
@@ -256,6 +273,13 @@ export default function App() {
   const [cloudErrorMsg, setCloudErrorMsg] = useState('');
   const [surveySavedToast, setSurveySavedToast] = useState(false);
   const [openMealAlts, setOpenMealAlts] = useState({});
+  const [wakeLockActive, setWakeLockActive] = useState(false);
+  const [savedNoteToast, setSavedNoteToast] = useState(null);
+
+  // Ekstra Öğün / Makro Dengeleyici State'leri
+  const [extraFoodName, setExtraFoodName] = useState('');
+  const [extraKcal, setExtraKcal] = useState('');
+  const [extraProtein, setExtraProtein] = useState('');
 
   // Kardiyo Seans Kaydedici State'leri
   const [cardioType, setCardioType] = useState('Yürüyüş (Dış Mekan)');
@@ -285,8 +309,10 @@ export default function App() {
       waterTargetMl: 3000,
       coffeeCount: 0,
       completedItems: {},
-      completedSets: {}, // { 'mon_1': [true, false, false] }
+      completedSets: {},
       exerciseNotes: {},
+      prevExerciseNotes: {}, // Önceki seans ağırlık hafızası
+      extraMeals: [], // { date, name, kcal, protein }
       cardioLogs: [],
       dailySurvey: DEFAULT_SURVEY,
       bodyMetrics: [{ date: '2026-11-17', weight: 97.0, waist: 106 }],
@@ -305,6 +331,7 @@ export default function App() {
         coffeeCount: 0,
         completedItems: {},
         completedSets: {},
+        prevExerciseNotes: { ...(parsed.prevExerciseNotes || {}), ...(parsed.exerciseNotes || {}) },
         dailySurvey: DEFAULT_SURVEY,
         history: {
           ...(parsed.history || {}),
@@ -317,6 +344,8 @@ export default function App() {
       ...parsed,
       currentPhase: parsed.currentPhase || 1,
       completedSets: parsed.completedSets || {},
+      prevExerciseNotes: parsed.prevExerciseNotes || {},
+      extraMeals: parsed.extraMeals || [],
       cardioLogs: parsed.cardioLogs || [],
       dailySurvey: parsed.dailySurvey || DEFAULT_SURVEY,
       bodyMetrics: parsed.bodyMetrics || defaultState.bodyMetrics,
@@ -327,6 +356,7 @@ export default function App() {
   const [timer, setTimer] = useState({ active: false, seconds: 0, label: '', isRest: false });
   const timerRef = useRef(null);
   const lastNotifiedHourRef = useRef(null);
+  const fileInputRef = useRef(null);
 
   const [chatInput, setChatInput] = useState('');
   const [chatLoading, setChatLoading] = useState(false);
@@ -336,6 +366,30 @@ export default function App() {
       text: 'Merhaba! Sol diz (45° sınırı), iki Aşil (Haglund) ve sağ el bileği hassasiyetine göre programın hazır. Bugünkü ağrı skorlarına, ölçümlerine ve aktif fazına göre programını nasıl optimize edelim?'
     }
   ]);
+
+  // Antrenman Sekmesinde Ekran Açık Tutma (Screen Wake Lock API)
+  useEffect(() => {
+    let wakeLock = null;
+    const requestWakeLock = async () => {
+      if (activeTab === 'workout' && 'wakeLock' in navigator) {
+        try {
+          wakeLock = await navigator.wakeLock.request('screen');
+          setWakeLockActive(true);
+        } catch {
+          setWakeLockActive(false);
+        }
+      } else {
+        setWakeLockActive(false);
+      }
+    };
+    requestWakeLock();
+    return () => {
+      if (wakeLock) {
+        wakeLock.release().catch(() => {});
+        setWakeLockActive(false);
+      }
+    };
+  }, [activeTab]);
 
   const getSupabase = () => {
     const url = config.supabaseUrl?.trim();
@@ -386,6 +440,7 @@ export default function App() {
                 coffeeCount: 0,
                 completedItems: {},
                 completedSets: {},
+                prevExerciseNotes: { ...(remote.prevExerciseNotes || {}), ...(remote.exerciseNotes || {}) },
                 dailySurvey: DEFAULT_SURVEY,
                 history: {
                   ...(remote.history || {}),
@@ -480,6 +535,7 @@ export default function App() {
     });
   };
 
+  // Sayaç ve Titreşim + Ses Uyarısı
   useEffect(() => {
     if (timer.active && timer.seconds > 0) {
       timerRef.current = setTimeout(() => {
@@ -488,6 +544,7 @@ export default function App() {
     } else if (timer.active && timer.seconds === 0) {
       setTimer((t) => ({ ...t, active: false }));
       try {
+        if ('vibrate' in navigator) navigator.vibrate([200, 100, 200]);
         const ctx = new (window.AudioContext || window.webkitAudioContext)();
         const osc = ctx.createOscillator();
         osc.type = 'sine';
@@ -509,7 +566,6 @@ export default function App() {
     }));
   };
 
-  // Set Bazlı Tamamlama ve Otomatik Dinlenme Sayacı
   const toggleSet = (exId, setIndex, totalSets, exName, restSec = 60) => {
     updateStateAndSync((prev) => {
       const currentArr = Array.from({ length: totalSets }, (_, idx) => !!(prev.completedSets?.[exId]?.[idx]));
@@ -527,6 +583,21 @@ export default function App() {
         completedItems: { ...prev.completedItems, [exId]: allDone }
       };
     });
+  };
+
+  // Ağırlık Notunu "Önceki Seans Referansı" olarak kilitleme
+  const lockExerciseWeightNote = (exId) => {
+    const val = (state.exerciseNotes?.[exId] || '').trim();
+    if (!val) return;
+    updateStateAndSync((prev) => ({
+      ...prev,
+      prevExerciseNotes: {
+        ...(prev.prevExerciseNotes || {}),
+        [exId]: `${val} (${todayDateStr.slice(5)})`
+      }
+    }));
+    setSavedNoteToast(exId);
+    setTimeout(() => setSavedNoteToast(null), 2000);
   };
 
   const addWater = (ml) => {
@@ -552,6 +623,29 @@ export default function App() {
       waterTargetMl: prev.waterTargetMl + 250
     }));
     alert(`${label} kaydedildi! Kafein dengesi için günlük su hedefine +250 ml eklendi.`);
+  };
+
+  const handleAddExtraMeal = () => {
+    const k = parseInt(extraKcal, 10) || 0;
+    const p = parseInt(extraProtein, 10) || 0;
+    if (!extraFoodName.trim() && k === 0) return;
+    updateStateAndSync((prev) => ({
+      ...prev,
+      extraMeals: [
+        ...(prev.extraMeals || []),
+        { id: Date.now().toString(), date: todayDateStr, name: extraFoodName.trim() || 'Ekstra Öğün', kcal: k, protein: p }
+      ]
+    }));
+    setExtraFoodName('');
+    setExtraKcal('');
+    setExtraProtein('');
+  };
+
+  const removeExtraMeal = (id) => {
+    updateStateAndSync((prev) => ({
+      ...prev,
+      extraMeals: (prev.extraMeals || []).filter((m) => m.id !== id)
+    }));
   };
 
   const addCardioSession = () => {
@@ -660,11 +754,39 @@ export default function App() {
     }
   };
 
-  const handleSendChat = async () => {
-    if (!chatInput.trim()) return;
-    const userMsg = chatInput;
-    setMessages((prev) => [...prev, { role: 'user', text: userMsg }]);
-    setChatInput('');
+  // JSON Tam Yedek İndirme & Yükleme
+  const handleDownloadBackup = () => {
+    const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `rehab-koc-yedek-${todayDateStr}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const handleUploadBackup = (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = (ev) => {
+      try {
+        const imported = JSON.parse(ev.target.result);
+        if (imported && typeof imported === 'object' && imported.pain) {
+          updateStateAndSync(() => imported);
+          alert('Yedek dosyası başarıyla geri yüklendi ve buluta eşitlendi!');
+        } else {
+          alert('Geçersiz yedek dosyası formatı.');
+        }
+      } catch {
+        alert('Dosya okunamadı.');
+      }
+    };
+    reader.readAsText(file);
+  };
+
+  const callGeminiWithPrompt = async (promptText, userBubbleText) => {
+    setMessages((prev) => [...prev, { role: 'user', text: userBubbleText }]);
     setChatLoading(true);
 
     const apiKey = config.geminiKey?.trim();
@@ -691,7 +813,7 @@ export default function App() {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            contents: [{ parts: [{ text: `${systemContext}\n\nDanışan Sorusu: ${userMsg}` }] }]
+            contents: [{ parts: [{ text: `${systemContext}\n\n${promptText}` }] }]
           })
         }
       );
@@ -719,6 +841,13 @@ export default function App() {
     }
   };
 
+  const handleSendChat = async () => {
+    if (!chatInput.trim()) return;
+    const msg = chatInput;
+    setChatInput('');
+    await callGeminiWithPrompt(`Danışan Sorusu: ${msg}`, msg);
+  };
+
   const isExerciseRestricted = (riskArea) => {
     if (!riskArea) return false;
     return (state.pain?.[riskArea] || 0) >= 5;
@@ -728,6 +857,17 @@ export default function App() {
   const isHighPain = state.pain.knee >= 5 || state.pain.achilles >= 5 || state.pain.wrist >= 5;
   const waterPercent = Math.min(100, Math.round((state.waterMl / state.waterTargetMl) * 100));
   const currentSurvey = state.dailySurvey || DEFAULT_SURVEY;
+
+  // Günlük Makro Hesaplama
+  const todayExtraMeals = (state.extraMeals || []).filter((m) => m.date === todayDateStr);
+  const completedMealsKcal = MEAL_PLAN.reduce((sum, m) => (state.completedItems[m.id] ? sum + m.kcal : sum), 0);
+  const completedMealsProtein = MEAL_PLAN.reduce((sum, m) => (state.completedItems[m.id] ? sum + m.protein : sum), 0);
+  const extraKcalSum = todayExtraMeals.reduce((sum, m) => sum + (m.kcal || 0), 0);
+  const extraProteinSum = todayExtraMeals.reduce((sum, m) => sum + (m.protein || 0), 0);
+  const totalConsumedKcal = completedMealsKcal + extraKcalSum;
+  const totalConsumedProtein = completedMealsProtein + extraProteinSum;
+  const kcalPct = Math.min(100, Math.round((totalConsumedKcal / activePhase.kcalNum) * 100));
+  const proteinPct = Math.min(100, Math.round((totalConsumedProtein / activePhase.proteinNum) * 100));
 
   // Rapor, Trend Grafiği ve Vücut Ölçüm Hesaplamaları
   const allHistory = {
@@ -739,7 +879,7 @@ export default function App() {
     .filter((item) => item.date && item.date.startsWith(reportMonth))
     .sort((a, b) => b.date.localeCompare(a.date));
 
-  const trendEntries = [...monthEntries].reverse().slice(-14); // Son 14 aktif günün trend grafiği
+  const trendEntries = [...monthEntries].reverse().slice(-14);
 
   const [rYear, rMonthNum] = reportMonth.split('-').map(Number);
   const daysInSelectedMonth = new Date(rYear, rMonthNum, 0).getDate();
@@ -774,6 +914,23 @@ export default function App() {
     const d = new Date(rYear, rMonthNum - 1 + delta, 1);
     const nextStr = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
     setReportMonth(nextStr);
+  };
+
+  // Tek Tıkla Haftalık AI Koç Analizi
+  const handleAnalyzeLast7DaysWithAI = async () => {
+    const last7 = Object.values(allHistory)
+      .sort((a, b) => b.date.localeCompare(a.date))
+      .slice(0, 7);
+
+    const summaryLines = last7.map(
+      (d) =>
+        `${d.date}: Su ${d.waterMl}/${d.waterTargetMl}ml, Antrenman=${d.survey?.workoutStatus || d.workoutCount + ' hareket'}, Kardiyo=${d.cardioMinutes || 0}dk, Ağrı(Diz:${d.pain?.knee}, Aşil:${d.pain?.achilles}, Bilek:${d.pain?.wrist}), Not:"${d.survey?.dailyNote || ''}"`
+    );
+
+    const prompt = `Son 7 günlük performans ve ağrı kayıtlarım aşağıdadır. Bunları analiz edip önümüzdeki hafta için: 1) Ağrı trendime göre yük artırmalı mıyım yoksa korumalı mıyım? 2) Su ve antrenman devamlılığım nasıl? 3) Somut 3 aksiyon önerisi ver:\n\n${summaryLines.join('\n')}`;
+
+    setActiveTab('coach');
+    await callGeminiWithPrompt(prompt, '📊 Son 7 günlük verilerimi analiz edip haftalık koçluk değerlendirmesi yapar mısın?');
   };
 
   const handleExportReport = () => {
@@ -979,12 +1136,12 @@ create policy "Public access" on user_rehab_state for all using (true) with chec
               >
                 <div className="flex items-center justify-between mb-1.5">
                   <TrendingDown className="w-4 h-4 text-emerald-400" />
-                  <span className="text-[10px] font-semibold text-emerald-400">{activePhase.kcal}</span>
+                  <span className="text-[10px] font-semibold text-emerald-400">{totalConsumedKcal}/{activePhase.kcalNum}</span>
                 </div>
                 <div className="text-base font-bold text-white">
-                  {activePhase.protein} <span className="text-[11px] font-normal text-slate-400">Prot.</span>
+                  {totalConsumedProtein}g <span className="text-[11px] font-normal text-slate-400">/ {activePhase.protein}</span>
                 </div>
-                <p className="text-[10px] text-slate-400 mt-1">Akşam karb. 0</p>
+                <p className="text-[10px] text-slate-400 mt-1">Günlük Protein</p>
               </div>
 
               <div
@@ -1120,7 +1277,7 @@ create policy "Public access" on user_rehab_state for all using (true) with chec
               </button>
             </div>
 
-            {/* GÜNLÜK FİZİK TEDAVİ RUTİNİ (SET BAZLI + AĞRI FİLTRELİ) */}
+            {/* GÜNLÜK FİZİK TEDAVİ RUTİNİ */}
             <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-3">
               <div className="flex items-center justify-between">
                 <h2 className="font-semibold text-sm text-white">Günlük Fizik Tedavi Rutini (15 Dk)</h2>
@@ -1167,7 +1324,6 @@ create policy "Public access" on user_rehab_state for all using (true) with chec
                         </button>
                       </div>
 
-                      {/* Set Bazlı Butonlar */}
                       <div className="flex flex-wrap gap-1.5 pt-0.5">
                         {Array.from({ length: totalSetCount }, (_, sIdx) => {
                           const isSetDone = !!setStates[sIdx];
@@ -1241,9 +1397,16 @@ create policy "Public access" on user_rehab_state for all using (true) with chec
                   <h2 className="font-bold text-base text-white">{WORKOUT_DAYS[selectedDay].title}</h2>
                   <p className="text-xs text-emerald-400 mt-0.5">Odak: {WORKOUT_DAYS[selectedDay].focus}</p>
                 </div>
-                <span className="text-xs bg-slate-950 border border-slate-800 px-2.5 py-1 rounded-lg text-slate-300">
-                  Faz {state.currentPhase || 1}
-                </span>
+                <div className="flex items-center gap-2">
+                  {wakeLockActive && (
+                    <span className="text-[10px] bg-sky-500/15 border border-sky-500/30 text-sky-400 px-2 py-1 rounded-lg flex items-center gap-1">
+                      <Smartphone className="w-3 h-3" /> Ekran Açık
+                    </span>
+                  )}
+                  <span className="text-xs bg-slate-950 border border-slate-800 px-2.5 py-1 rounded-lg text-slate-300">
+                    Faz {state.currentPhase || 1}
+                  </span>
+                </div>
               </div>
 
               {WORKOUT_DAYS[selectedDay].exercises.length === 0 ? (
@@ -1258,6 +1421,7 @@ create policy "Public access" on user_rehab_state for all using (true) with chec
                   const currentSets = ex.setsByPhase[currentPhaseNum];
                   const totalSetCount = ex.setCountByPhase[currentPhaseNum];
                   const setStates = state.completedSets?.[ex.id] || [];
+                  const prevNote = state.prevExerciseNotes?.[ex.id];
 
                   return (
                     <div
@@ -1294,6 +1458,14 @@ create policy "Public access" on user_rehab_state for all using (true) with chec
                           </button>
                         </div>
 
+                        {/* ÖNCEKİ SEANS AĞIRLIK REFERANSI */}
+                        {prevNote && (
+                          <div className="inline-flex items-center gap-1.5 bg-sky-500/10 border border-sky-500/25 text-sky-300 text-[11px] px-2.5 py-1 rounded-lg">
+                            <History className="w-3.5 h-3.5" />
+                            <span>Önceki Seans: <strong>{prevNote}</strong></span>
+                          </div>
+                        )}
+
                         {/* SET BAZLI İNTERAKTİF TAKİP */}
                         <div className="flex flex-wrap items-center gap-1.5">
                           {Array.from({ length: totalSetCount }, (_, sIdx) => {
@@ -1319,18 +1491,27 @@ create policy "Public access" on user_rehab_state for all using (true) with chec
                           {ex.note}
                         </p>
 
-                        <input
-                          type="text"
-                          placeholder="Kullandığın ağırlık / not (Örn: 7.5 kg x 12)"
-                          value={state.exerciseNotes[ex.id] || ''}
-                          onChange={(e) =>
-                            updateStateAndSync((prev) => ({
-                              ...prev,
-                              exerciseNotes: { ...prev.exerciseNotes, [ex.id]: e.target.value }
-                            }))
-                          }
-                          className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-1.5 text-xs text-slate-200 placeholder-slate-600 focus:outline-none focus:border-emerald-500"
-                        />
+                        <div className="flex gap-2">
+                          <input
+                            type="text"
+                            placeholder="Bugünkü ağırlık / not (Örn: 7.5 kg x 12)"
+                            value={state.exerciseNotes[ex.id] || ''}
+                            onChange={(e) =>
+                              updateStateAndSync((prev) => ({
+                                ...prev,
+                                exerciseNotes: { ...prev.exerciseNotes, [ex.id]: e.target.value }
+                              }))
+                            }
+                            className="flex-1 bg-slate-950 border border-slate-800 rounded-lg px-3 py-1.5 text-xs text-slate-200 placeholder-slate-600 focus:outline-none focus:border-emerald-500"
+                          />
+                          <button
+                            onClick={() => lockExerciseWeightNote(ex.id)}
+                            title="Bir sonraki hafta referans olarak görünmesi için kaydet"
+                            className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-sky-600 text-xs font-semibold text-slate-200 hover:text-white shrink-0 transition"
+                          >
+                            {savedNoteToast === ex.id ? 'Kaydedildi ✓' : 'Referans Yap'}
+                          </button>
+                        </div>
                       </div>
 
                       {ex.videoId && (
@@ -1452,9 +1633,10 @@ create policy "Public access" on user_rehab_state for all using (true) with chec
           </div>
         )}
 
-        {/* SU & ÖĞÜN SEKMESİ */}
+        {/* SU, MAKRO & ÖĞÜN SEKMESİ */}
         {activeTab === 'nutrition' && (
           <div className="space-y-4">
+            {/* SU TAKİBİ */}
             <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-4">
               <div className="flex items-center justify-between">
                 <div>
@@ -1514,6 +1696,80 @@ create policy "Public access" on user_rehab_state for all using (true) with chec
               </div>
             </div>
 
+            {/* GÜNLÜK KALORİ & PROTEİN MAKRO BARI + EKSTRA ÖĞÜN DENGELEYİCİ */}
+            <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-3">
+              <h2 className="font-bold text-sm text-white">Günlük Kalori & Protein Makro Dengesi</h2>
+              <div className="grid grid-cols-2 gap-3">
+                <div className="bg-slate-950 border border-slate-800 rounded-xl p-3">
+                  <div className="flex justify-between text-xs mb-1">
+                    <span className="text-slate-400">Alınan Kalori</span>
+                    <span className={`font-bold ${totalConsumedKcal > activePhase.kcalNum ? 'text-rose-400' : 'text-emerald-400'}`}>
+                      {totalConsumedKcal} / {activePhase.kcalNum} kcal
+                    </span>
+                  </div>
+                  <div className="w-full bg-slate-800 h-2 rounded-full overflow-hidden">
+                    <div className={`h-full ${totalConsumedKcal > activePhase.kcalNum ? 'bg-rose-500' : 'bg-emerald-500'}`} style={{ width: `${kcalPct}%` }} />
+                  </div>
+                </div>
+
+                <div className="bg-slate-950 border border-slate-800 rounded-xl p-3">
+                  <div className="flex justify-between text-xs mb-1">
+                    <span className="text-slate-400">Alınan Protein</span>
+                    <span className="font-bold text-sky-400">
+                      {totalConsumedProtein}g / {activePhase.proteinNum}g
+                    </span>
+                  </div>
+                  <div className="w-full bg-slate-800 h-2 rounded-full overflow-hidden">
+                    <div className="bg-sky-500 h-full" style={{ width: `${proteinPct}%` }} />
+                  </div>
+                </div>
+              </div>
+
+              {/* Ekstra / Plan Dışı Öğün Ekleme */}
+              <div className="grid grid-cols-4 gap-1.5 pt-1">
+                <input
+                  type="text"
+                  value={extraFoodName}
+                  onChange={(e) => setExtraFoodName(e.target.value)}
+                  placeholder="Ekstra öğün (Örn: 1 lahmacun)"
+                  className="col-span-2 bg-slate-950 border border-slate-800 rounded-xl px-2.5 py-2 text-xs text-white"
+                />
+                <input
+                  type="number"
+                  value={extraKcal}
+                  onChange={(e) => setExtraKcal(e.target.value)}
+                  placeholder="kcal"
+                  className="bg-slate-950 border border-slate-800 rounded-xl px-2.5 py-2 text-xs text-white"
+                />
+                <div className="flex gap-1">
+                  <input
+                    type="number"
+                    value={extraProtein}
+                    onChange={(e) => setExtraProtein(e.target.value)}
+                    placeholder="Prot(g)"
+                    className="w-full bg-slate-950 border border-slate-800 rounded-xl px-2 py-2 text-xs text-white"
+                  />
+                  <button
+                    onClick={handleAddExtraMeal}
+                    className="px-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold shrink-0"
+                  >
+                    +
+                  </button>
+                </div>
+              </div>
+
+              {todayExtraMeals.length > 0 && (
+                <div className="space-y-1">
+                  {todayExtraMeals.map((em) => (
+                    <div key={em.id} className="flex items-center justify-between text-xs bg-slate-950 border border-slate-800 rounded-lg px-3 py-1.5">
+                      <span className="text-slate-300">{em.name} (+{em.kcal} kcal, +{em.protein}g prot.)</span>
+                      <button onClick={() => removeExtraMeal(em.id)} className="text-rose-400 hover:underline text-[11px]">Sil</button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
             {/* GÜNLÜK BESLENME PLANI & AKILLI ÖĞÜN ALTERNATİFLERİ */}
             <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-3">
               <div className="flex items-center justify-between">
@@ -1565,6 +1821,15 @@ create policy "Public access" on user_rehab_state for all using (true) with chec
         {/* RAPORLAR, GRAFİKLER & VÜCUT ÖLÇÜM SEKMESİ */}
         {activeTab === 'reports' && (
           <div className="space-y-4">
+            {/* TEK TIKLA HAFTALIK AI KOÇ ANALİZİ */}
+            <button
+              onClick={handleAnalyzeLast7DaysWithAI}
+              className="w-full py-3 px-4 rounded-2xl bg-gradient-to-r from-emerald-600 to-sky-600 hover:from-emerald-500 hover:to-sky-500 text-white text-xs font-bold shadow-lg flex items-center justify-center gap-2 transition"
+            >
+              <Sparkles className="w-4 h-4" />
+              Son 7 Günlük Verilerimi AI Koç&apos;a Analiz Ettir & Haftalık Plan Al
+            </button>
+
             {/* HAFTALIK KİLO & BEL ÇEVRESİ TAKİBİ */}
             <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-3">
               <div className="flex items-center justify-between">
@@ -1679,7 +1944,7 @@ create policy "Public access" on user_rehab_state for all using (true) with chec
               </div>
             </div>
 
-            {/* GÖRSEL TREND GRAFİKLERİ (AĞRI & SU İSTİKRARI) */}
+            {/* GÖRSEL TREND GRAFİKLERİ */}
             {trendEntries.length > 0 && (
               <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-4">
                 <div className="flex items-center justify-between">
@@ -1690,7 +1955,6 @@ create policy "Public access" on user_rehab_state for all using (true) with chec
                   <span className="text-[10px] text-slate-400">Son {trendEntries.length} aktif gün</span>
                 </div>
 
-                {/* Su Tüketimi Bar Grafiği */}
                 <div className="space-y-1.5">
                   <div className="flex justify-between text-[11px] text-slate-400">
                     <span>Günlük Su Tüketimi Trendi</span>
@@ -1713,7 +1977,6 @@ create policy "Public access" on user_rehab_state for all using (true) with chec
                   </div>
                 </div>
 
-                {/* Ağrı Skorları Trend Grafiği */}
                 <div className="space-y-1.5">
                   <div className="flex justify-between text-[11px] text-slate-400">
                     <span>Ağrı Seyri (Düşüş İyileşmeyi Gösterir)</span>
@@ -1954,7 +2217,7 @@ create policy "Public access" on user_rehab_state for all using (true) with chec
         <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
           <div className="bg-slate-900 border border-slate-800 rounded-2xl max-w-lg w-full p-5 space-y-4 max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between">
-              <h2 className="font-bold text-base text-white">Bulut, AI Koç ve Cihaz Aktarım Ayarları</h2>
+              <h2 className="font-bold text-base text-white">Bulut, AI Koç ve Yedekleme Ayarları</h2>
               <button onClick={() => setShowSettings(false)} className="text-slate-400 hover:text-white text-sm">Kapat</button>
             </div>
 
@@ -1998,6 +2261,7 @@ create policy "Public access" on user_rehab_state for all using (true) with chec
                 />
               </div>
 
+              {/* HIZLI CİHAZ AKTARIM KODU */}
               <div className="bg-slate-950 border border-slate-800 rounded-xl p-3 space-y-2">
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-semibold text-slate-300 flex items-center gap-1.5">
@@ -2026,6 +2290,29 @@ create policy "Public access" on user_rehab_state for all using (true) with chec
                     Aktar
                   </button>
                 </div>
+              </div>
+
+              {/* TAM VERİ YEDEKLEME (JSON) */}
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  onClick={handleDownloadBackup}
+                  className="py-2 rounded-xl bg-slate-950 hover:bg-slate-800 border border-slate-800 text-xs font-semibold text-emerald-400 flex items-center justify-center gap-1.5"
+                >
+                  <Download className="w-3.5 h-3.5" /> Tam Yedek İndir (.json)
+                </button>
+                <button
+                  onClick={() => fileInputRef.current?.click()}
+                  className="py-2 rounded-xl bg-slate-950 hover:bg-slate-800 border border-slate-800 text-xs font-semibold text-amber-400 flex items-center justify-center gap-1.5"
+                >
+                  <Upload className="w-3.5 h-3.5" /> Yedekten Geri Yükle
+                </button>
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept=".json"
+                  onChange={handleUploadBackup}
+                  className="hidden"
+                />
               </div>
 
               <button
