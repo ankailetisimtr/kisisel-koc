@@ -4,25 +4,56 @@ import {
   CheckCircle2, Circle, RefreshCw, Coffee, AlertTriangle, 
   ShieldCheck, TrendingDown, Bell, Database, Key, Copy, 
   Check, Send, Video, Flame, BarChart3, ClipboardCheck,
-  Calendar, ChevronLeft, ChevronRight, RotateCcw
+  Calendar, ChevronLeft, ChevronRight, RotateCcw, Scale,
+  Layers, Share2, ShieldAlert, Plus
 } from 'lucide-react';
 import { createClient } from '@supabase/supabase-js';
+
+const PHASES = {
+  1: {
+    id: 1,
+    name: 'Faz 1: Adaptasyon & Doku Onarımı',
+    weeks: 'Hafta 1–4',
+    kcal: '2.250 kcal',
+    protein: '165g',
+    desc: 'Eklem koruma, izometrik güçlenme ve temel metabolik hızlanma.'
+  },
+  2: {
+    id: 2,
+    name: 'Faz 2: Kas İnşası & Kondisyon Artışı',
+    weeks: 'Hafta 5–8',
+    kcal: '2.150 kcal',
+    protein: '170g',
+    desc: 'Set hacmi artışı, kontrollü ağırlık progresyonu ve yağ yakımı.'
+  },
+  3: {
+    id: 3,
+    name: 'Faz 3: Atletik Form & Definisyon',
+    weeks: 'Hafta 9–12',
+    kcal: '2.050 kcal',
+    protein: '175g',
+    desc: 'Maksimum yağ yakımı, yüksek kas dayanıklılığı ve tam eklem stabilitesi.'
+  }
+};
 
 const PHYSIO_EXERCISES = [
   {
     id: 'physio_1',
     name: 'Kuadriseps İzometrik Sıkıştırma (Havlulu)',
     target: 'Sol Diz (Menisküs)',
-    sets: '3 Set x 12 Tekrar (6 sn tut)',
+    riskArea: null, // Ağrılı günlerde bile güvenli
+    setsByPhase: { 1: '3 Set x 12 Tekrar (6 sn tut)', 2: '3 Set x 15 Tekrar (8 sn tut)', 3: '4 Set x 15 Tekrar (8 sn tut)' },
     timerSec: 6,
-    note: 'Diz altındaki rulo havluyu aşağı bastır, üst bacak kasını sık ve 6 sn sabit tut.',
+    note: 'Diz altındaki rulo havluyu aşağı bastır, üst bacak kasını sık ve sabit tut.',
     videoId: '85Aj0TruKcE'
   },
   {
     id: 'physio_2',
     name: 'Düz Bacak Kaldırma (Straight Leg Raise)',
-    target: 'Sol Diz Çevresi',
-    sets: '3 Set x 15 Tekrar',
+    target: 'Sol Diz & Kalça Fleksör',
+    riskArea: 'knee',
+    safeAlt: 'Kasık veya diz ağrısı yüksekse bu hareketi pas geçip sadece havlulu sıkıştırma yap.',
+    setsByPhase: { 1: '3 Set x 15 Tekrar', 2: '3 Set x 18 Tekrar', 3: '4 Set x 15 Tekrar (Hafif bilek ağırlığı)' },
     timerSec: 5,
     note: 'Sol dizini hiç bükmeden, parmak ucunu kendine çekerek 30-40 cm kaldır.',
     videoId: 'z681N2cb5KU'
@@ -31,75 +62,79 @@ const PHYSIO_EXERCISES = [
     id: 'physio_3',
     name: 'Düz Zeminde İzometrik Calf Raise',
     target: 'Sağ & Sol Aşil (Haglund)',
-    sets: '3 Set x 25 Saniye Sabit',
+    riskArea: 'achilles',
+    safeAlt: 'Aşil ağrısı 5+ ise tek ayak yerine iki ayakla çok hafif yükselerek 15 sn tut.',
+    setsByPhase: { 1: '3 Set x 25 Saniye Sabit', 2: '4 Set x 30 Saniye Sabit', 3: '4 Set x 40 Saniye Sabit' },
     timerSec: 25,
-    note: 'MUTLAKA düz zeminde yap. Çok aşırı yükselmeden orta seviyede 25 sn bekle.',
+    note: 'MUTLAKA düz zeminde yap. Çok aşırı yükselmeden orta seviyede bekle.',
     videoId: 'isVPZTr5iXk'
   },
   {
     id: 'physio_4',
     name: 'El Bileği Fleksiyon & Ekstansiyon',
     target: 'Sağ El Bileği',
-    sets: '2 Set x 15 Tekrar',
+    riskArea: 'wrist',
+    safeAlt: 'Bilek ağrısı 5+ ise ağırlıksız sadece açık-kapa parmak ve bilek mobilizasyonu yap.',
+    setsByPhase: { 1: '2 Set x 15 Tekrar (1-2 kg)', 2: '3 Set x 15 Tekrar (2 kg)', 3: '3 Set x 18 Tekrar (2-3 kg)' },
     timerSec: 30,
-    note: 'Çok hafif (1-2 kg) ağırlıkla ön kolu destekleyerek yavaşça bük.',
+    note: 'Çok hafif ağırlıkla ön kolu destekleyerek yavaşça bük.',
     videoId: 'M8TpHw5aYgA'
   }
 ];
 
 const WORKOUT_DAYS = {
   Pazartesi: {
-    title: 'Üst Vücut A (İtiş & Çekiş) + Hafif Yürüyüş',
+    title: 'Üst Vücut A (İtiş & Çekiş)',
     focus: 'Göğüs, Sırt & Metabolizma',
     exercises: [
-      { id: 'mon_1', name: 'Push-up Bar ile Şınav', sets: '3 Set x Maks', timerSec: 45, note: 'Bilekler tamamen düz. Zorlanırsan dizler yerde.', videoId: 'ik8q1YBkzCw' },
-      { id: 'mon_2', name: 'Dumbbell Floor Press', sets: '4 Set x 10-12', timerSec: 60, note: 'Dirsekler yere değdiği an dur ve yukarı it.', videoId: 'Fk1lGJse0ho' },
-      { id: 'mon_3', name: 'One-Arm Dumbbell Row', sets: '4 Set x 10-12', timerSec: 60, note: 'Dirseği geriye, kalçaya doğru çek.', videoId: 'K1SPOiwe6FU' },
-      { id: 'mon_4', name: 'Dumbbell Pullover', sets: '3 Set x 12', timerSec: 45, note: 'Ağırlığı yüz hizasına kadar çekip gerilimi koru.', videoId: 'Datv2L6t3-4' }
+      { id: 'mon_1', name: 'Push-up Bar ile Şınav', riskArea: 'wrist', safeAlt: 'Bilek ağrısı varsa şınav yerine Dumbbell Floor Press set sayısını +1 artır.', setsByPhase: { 1: '3 Set x Maks', 2: '4 Set x Maks', 3: '4 Set x 15-20' }, timerSec: 45, note: 'Bilekler tamamen düz. Zorlanırsan dizler yerde.', videoId: 'ik8q1YBkzCw' },
+      { id: 'mon_2', name: 'Dumbbell Floor Press', riskArea: 'wrist', safeAlt: 'Bilek bandajını sıkı sar ve avuç içleri birbirine bakacak (neutral) şekilde tut.', setsByPhase: { 1: '4 Set x 10-12', 2: '4 Set x 12-15', 3: '5 Set x 12' }, timerSec: 60, note: 'Dirsekler yere değdiği an dur ve yukarı it.', videoId: 'Fk1lGJse0ho' },
+      { id: 'mon_3', name: 'One-Arm Dumbbell Row', riskArea: null, setsByPhase: { 1: '4 Set x 10-12', 2: '4 Set x 12-15', 3: '4 Set x 15' }, timerSec: 60, note: 'Dirseği geriye, kalçaya doğru çek.', videoId: 'K1SPOiwe6FU' },
+      { id: 'mon_4', name: 'Dumbbell Pullover', riskArea: null, setsByPhase: { 1: '3 Set x 12', 2: '4 Set x 12', 3: '4 Set x 15' }, timerSec: 45, note: 'Ağırlığı yüz hizasına kadar çekip gerilimi koru.', videoId: 'Datv2L6t3-4' }
     ]
   },
   Salı: {
     title: 'Alt Vücut (45° Diz Dostu) & Core',
     focus: 'Bacak, Kalça & Karın',
     exercises: [
-      { id: 'tue_1', name: 'Wall Sit (Maksimum 45° Açı)', sets: '3 Set x 35 Sn', timerSec: 35, note: 'UYARI: Videodaki gibi 90° inme! En fazla 45° yarı yolda bekle.', videoId: 'gn1GW7dBoog' },
-      { id: 'tue_2', name: 'Glute Bridge (Geniş Açılı)', sets: '4 Set x 15', timerSec: 45, note: 'Ayakları biraz önde konumlandır, diz açısı 45° civarı kalsın.', videoId: '2mX8PZZORVw' },
-      { id: 'tue_3', name: 'Romanian Deadlift (RDL)', sets: '4 Set x 12', timerSec: 60, note: 'Dizler hafif kırık sabit, hareket kalçayı geriye iterek yapılır.', videoId: 'TYzHvpqEs6s' },
-      { id: 'tue_4', name: 'Dead Bug (Bel Koruyucu)', sets: '3 Set x 16', timerSec: 45, note: 'Bel boşluğunu yere tam bastır.', videoId: 'Z4MiU1phK68' },
-      { id: 'tue_5', name: 'Forearm Plank', sets: '3 Set x 35 Sn', timerSec: 35, note: 'Dirsekler üzerinde, bileklere sıfır yük.', videoId: 'UQ78pw0WNZI' }
+      { id: 'tue_1', name: 'Wall Sit (Maksimum 45° Açı)', riskArea: 'knee', safeAlt: 'Diz veya kasık ağrısı 5+ ise Wall Sit iptal; sadece yatarak Glute Bridge yap.', setsByPhase: { 1: '3 Set x 35 Sn', 2: '4 Set x 45 Sn', 3: '4 Set x 60 Sn' }, timerSec: 35, note: 'UYARI: Videodaki gibi 90° inme! En fazla 45° yarı yolda bekle.', videoId: 'gn1GW7dBoog' },
+      { id: 'tue_2', name: 'Glute Bridge (Geniş Açılı)', riskArea: null, setsByPhase: { 1: '4 Set x 15', 2: '4 Set x 18 (Ağırlıklı)', 3: '4 Set x 20 (Ağırlıklı)' }, timerSec: 45, note: 'Ayakları biraz önde konumlandır, diz açısı 45° civarı kalsın.', videoId: '2mX8PZZORVw' },
+      { id: 'tue_3', name: 'Romanian Deadlift (RDL)', riskArea: 'knee', safeAlt: 'Diz/arka bacak hassasiyeti varsa ağırlıksız kalça menteşesi (Hip Hinge) yap.', setsByPhase: { 1: '4 Set x 12', 2: '4 Set x 15', 3: '5 Set x 12-15' }, timerSec: 60, note: 'Dizler hafif kırık sabit, hareket kalçayı geriye iterek yapılır.', videoId: 'TYzHvpqEs6s' },
+      { id: 'tue_4', name: 'Dead Bug (Bel & Kasık Koruyucu)', riskArea: 'knee', safeAlt: 'Kasık veya ön bacak zorlanması varsa bacakları indirmeden sadece Forearm Plank yap.', setsByPhase: { 1: '3 Set x 16', 2: '4 Set x 20', 3: '4 Set x 24' }, timerSec: 45, note: 'Bel boşluğunu yere tam bastır.', videoId: 'Z4MiU1phK68' },
+      { id: 'tue_5', name: 'Forearm Plank', riskArea: null, setsByPhase: { 1: '3 Set x 35 Sn', 2: '3 Set x 50 Sn', 3: '4 Set x 60 Sn' }, timerSec: 35, note: 'Dirsekler üzerinde, bileklere sıfır yük.', videoId: 'UQ78pw0WNZI' }
     ]
   },
   Çarşamba: {
     title: 'Doğada Bisiklet Sürüşü + Fizik Tedavi',
     focus: 'Düşük Darbeli Kardiyo & Yağ Yakımı',
     exercises: [
-      { id: 'wed_1', name: 'Düz/Hafif Eğimli Rota Bisiklet (35-45 Dk)', sets: '1 Seans (Hafif Vites)', timerSec: 60, note: 'Sele yüksek olmalı (üstte diz max 45° bükülmeli). Pedala ayağın orta kısmıyla bas.', videoId: '' }
+      { id: 'wed_1', name: 'Düz/Hafif Eğimli Rota Bisiklet', riskArea: 'achilles', safeAlt: 'Aşil veya diz ağrısı 5+ ise bisikleti iptal edip sadece üst vücut esneme ve fizik tedavi yap.', setsByPhase: { 1: '35-45 Dk (Hafif Vites)', 2: '45-55 Dk (Orta Tempo)', 3: '60 Dk (Dayanıklılık)' }, timerSec: 60, note: 'Sele yüksek olmalı (üstte diz max 45° bükülmeli). Pedala ayağın orta kısmıyla bas.', videoId: '' }
     ]
   },
   Perşembe: {
     title: 'Üst Vücut B (Omuz & Kol)',
     focus: 'Atletik V Formu & Kol',
     exercises: [
-      { id: 'thu_1', name: 'Seated Shoulder Press (Neutral Grip)', sets: '4 Set x 10-12', timerSec: 60, note: 'Bilek bandajını tak. Avuç içleri birbirine baksın.', videoId: '1WOecdL8nrI' },
-      { id: 'thu_2', name: 'Dumbbell Lateral Raise', sets: '4 Set x 12-15', timerSec: 45, note: 'Gövde çok hafif öne eğik, dirsekler bilekten hafif yukarıda.', videoId: 'dybxZJaWxCY' },
-      { id: 'thu_3', name: 'Dumbbell Hammer Curl', sets: '3 Set x 12', timerSec: 45, note: 'Avuç içleri karşılıklı, sağ bileği zorlamaz.', videoId: 'OPhgvwKBOwI' },
-      { id: 'thu_4', name: 'Lying Dumbbell Triceps Extension', sets: '3 Set x 12', timerSec: 45, note: 'Üst kolu hafif geriye açılı tut.', videoId: 'Mq9eoGIiCSU' }
+      { id: 'thu_1', name: 'Seated Shoulder Press (Neutral Grip)', riskArea: 'wrist', safeAlt: 'Bilek ağrısı varsa oturarak ağırlıksız veya çok hafif Lateral Raise ile değiştir.', setsByPhase: { 1: '4 Set x 10-12', 2: '4 Set x 12-15', 3: '5 Set x 12' }, timerSec: 60, note: 'Bilek bandajını tak. Avuç içleri birbirine baksın.', videoId: '1WOecdL8nrI' },
+      { id: 'thu_2', name: 'Dumbbell Lateral Raise', riskArea: null, setsByPhase: { 1: '4 Set x 12-15', 2: '4 Set x 15-18', 3: '5 Set x 15' }, timerSec: 45, note: 'Gövde çok hafif öne eğik, dirsekler bilekten hafif yukarıda.', videoId: 'dybxZJaWxCY' },
+      { id: 'thu_3', name: 'Dumbbell Hammer Curl', riskArea: 'wrist', safeAlt: 'Bilekte sızlama olursa ağırlığı düşür ve yavaş tempoda yap.', setsByPhase: { 1: '3 Set x 12', 2: '4 Set x 12', 3: '4 Set x 15' }, timerSec: 45, note: 'Avuç içleri karşılıklı, sağ bileği zorlamaz.', videoId: 'OPhgvwKBOwI' },
+      { id: 'thu_4', name: 'Lying Dumbbell Triceps Extension', riskArea: 'wrist', safeAlt: 'Bileği nötr (çekiç tutuşu) konumda sabit tut.', setsByPhase: { 1: '3 Set x 12', 2: '4 Set x 12', 3: '4 Set x 15' }, timerSec: 45, note: 'Üst kolu hafif geriye açılı tut.', videoId: 'Mq9eoGIiCSU' }
     ]
   },
   Cuma: {
     title: 'Alt Vücut & Core + Bant Yürüyüşü',
     focus: 'Bacak Dayanıklılığı & Yağ Yakımı',
     exercises: [
-      { id: 'fri_1', name: 'Wall Sit (Maksimum 45° Açı)', sets: '3 Set x 35 Sn', timerSec: 35, note: 'En fazla 45 derece açıda sabit bekle.', videoId: 'gn1GW7dBoog' },
-      { id: 'fri_2', name: 'Glute Bridge + RDL Süper Set', sets: '3 Set x 12+12', timerSec: 60, note: 'Diz eklemine yük bindirmeden arka zinciri çalıştır.', videoId: '2mX8PZZORVw' },
-      { id: 'fri_3', name: 'Yürüyüş Bandı (5.2 km/s - %0-1 Eğim)', sets: '25 Dakika', timerSec: 60, note: 'Koşmak ve yüksek eğim Aşil için yasak. Tempolu düz yürüyüş.', videoId: '' }
+      { id: 'fri_1', name: 'Wall Sit (Maksimum 45° Açı)', riskArea: 'knee', safeAlt: 'Diz/kasık ağrısı 5+ ise iptal et.', setsByPhase: { 1: '3 Set x 35 Sn', 2: '4 Set x 45 Sn', 3: '4 Set x 60 Sn' }, timerSec: 35, note: 'En fazla 45 derece açıda sabit bekle.', videoId: 'gn1GW7dBoog' },
+      { id: 'fri_2', name: 'Glute Bridge + RDL Süper Set', riskArea: 'knee', safeAlt: 'Ağrı varsa sadece Glute Bridge yap.', setsByPhase: { 1: '3 Set x 12+12', 2: '4 Set x 15+12', 3: '4 Set x 15+15' }, timerSec: 60, note: 'Diz eklemine yük bindirmeden arka zinciri çalıştır.', videoId: '2mX8PZZORVw' },
+      { id: 'fri_3', name: 'Yürüyüş Bandı (%0-1 Eğim)', riskArea: 'achilles', safeAlt: 'Aşil veya kasık ağrısı 5+ ise yürüyüşü bugün pas geç.', setsByPhase: { 1: '25 Dk (5.2 km/s)', 2: '35 Dk (5.5 km/s)', 3: '40 Dk (5.8 km/s)' }, timerSec: 60, note: 'Koşmak ve yüksek eğim Aşil için yasak. Tempolu düz yürüyüş.', videoId: '' }
     ]
   },
   Cumartesi: {
     title: 'Doğada Tempolu Yürüyüş veya Bisiklet',
-    focus: 'Açık Hava Yağ Yakımı (45-60 Dk)',
+    focus: 'Açık Hava Yağ Yakımı',
     exercises: [
-      { id: 'sat_1', name: 'Toprak Zemin Yürüyüş / Bisiklet', sets: '45-60 Dakika', timerSec: 60, note: 'Dik yokuşlardan kaçın. Ayakkabı içinde topuk yükseltici ped kullan.', videoId: '' }
+      { id: 'sat_1', name: 'Toprak Zemin Yürüyüş / Bisiklet', riskArea: 'achilles', safeAlt: 'Aşil veya diz hassasiyeti varsa süreyi 20 dk düz yürüyüşle sınırla.', setsByPhase: { 1: '45-60 Dakika', 2: '60-70 Dakika', 3: '75 Dakika' }, timerSec: 60, note: 'Dik yokuşlardan kaçın. Ayakkabı içinde topuk yükseltici ped kullan.', videoId: '' }
     ]
   },
   Pazar: {
@@ -121,15 +156,14 @@ const DAYS_LIST = ['Pazar', 'Pazartesi', 'Salı', 'Çarşamba', 'Perşembe', 'Cu
 const MONTHS_TR = ['Ocak', 'Şubat', 'Mart', 'Nisan', 'Mayıs', 'Haziran', 'Temmuz', 'Ağustos', 'Eylül', 'Ekim', 'Kasım', 'Aralık'];
 
 const DEFAULT_SURVEY = {
-  workoutStatus: '', // 'tam' | 'kismi' | 'yapilmadi'
-  setsCompleted: '', // 'evet' | 'azaltildi' | 'sadece_fizyo'
-  nutritionCompliance: '', // 'tam' | 'kismi' | 'kacamak'
+  workoutStatus: '',
+  setsCompleted: '',
+  nutritionCompliance: '',
   energyScore: 3,
   dailyNote: '',
   savedAt: null
 };
 
-// Günlük snapshot oluşturucu
 const buildDailySnapshot = (st, dateStr) => {
   const completedKeys = Object.keys(st.completedItems || {}).filter((k) => st.completedItems[k]);
   const physioCount = completedKeys.filter((k) => k.startsWith('physio_')).length;
@@ -159,22 +193,27 @@ export default function App() {
   const [selectedDay, setSelectedDay] = useState(todayName);
   const [showSettings, setShowSettings] = useState(false);
   const [copiedSql, setCopiedSql] = useState(false);
+  const [copiedSyncCode, setCopiedSyncCode] = useState(false);
+  const [importCodeInput, setImportCodeInput] = useState('');
   const [cloudStatus, setCloudStatus] = useState('offline');
   const [cloudErrorMsg, setCloudErrorMsg] = useState('');
   const [surveySavedToast, setSurveySavedToast] = useState(false);
 
-  // Raporlar Sekmesi State'leri
-  const [reportMonth, setReportMonth] = useState(() => todayDateStr.slice(0, 7)); // YYYY-MM
+  // Raporlar ve Kilo/Bel Ölçüm State'leri
+  const [reportMonth, setReportMonth] = useState(() => todayDateStr.slice(0, 7));
   const [selectedReportDate, setSelectedReportDate] = useState(todayDateStr);
+  const [weightInput, setWeightInput] = useState('');
+  const [waistInput, setWaistInput] = useState('');
 
   const [config, setConfig] = useState(() => {
     const saved = localStorage.getItem('rehab_coach_config');
-    return saved ? JSON.parse(saved) : { supabaseUrl: '', supabaseKey: '', geminiKey: '' };
+    return saved ? JSON.parse(saved) : { supabaseUrl: '', supabaseKey: '', geminiKey: '', remindersEnabled: false };
   });
 
   const [state, setState] = useState(() => {
     const saved = localStorage.getItem('rehab_coach_state');
     const defaultState = {
+      currentPhase: 1,
       lastDate: todayDateStr,
       updatedAt: 0,
       pain: { knee: 2, achilles: 3, wrist: 1 },
@@ -184,6 +223,7 @@ export default function App() {
       completedItems: {},
       exerciseNotes: {},
       dailySurvey: DEFAULT_SURVEY,
+      bodyMetrics: [{ date: '2026-11-17', weight: 97.0, waist: 106 }],
       history: {}
     };
     if (!saved) return defaultState;
@@ -191,6 +231,7 @@ export default function App() {
     if (parsed.lastDate && parsed.lastDate !== todayDateStr) {
       const prevArchive = buildDailySnapshot(parsed, parsed.lastDate);
       return {
+        ...defaultState,
         ...parsed,
         lastDate: todayDateStr,
         waterMl: 0,
@@ -207,20 +248,23 @@ export default function App() {
     return {
       ...defaultState,
       ...parsed,
+      currentPhase: parsed.currentPhase || 1,
       dailySurvey: parsed.dailySurvey || DEFAULT_SURVEY,
+      bodyMetrics: parsed.bodyMetrics || defaultState.bodyMetrics,
       history: parsed.history || {}
     };
   });
 
   const [timer, setTimer] = useState({ active: false, seconds: 0, label: '' });
   const timerRef = useRef(null);
+  const lastNotifiedHourRef = useRef(null);
 
   const [chatInput, setChatInput] = useState('');
   const [chatLoading, setChatLoading] = useState(false);
   const [messages, setMessages] = useState([
     {
       role: 'assistant',
-      text: 'Merhaba! Sol diz (45° sınırı), iki Aşil (Haglund) ve sağ el bileği hassasiyetine göre programın hazır. Bugünkü ağrı skorlarına ve anket sonuçlarına göre programını nasıl optimize edelim?'
+      text: 'Merhaba! Sol diz (45° sınırı), iki Aşil (Haglund) ve sağ el bileği hassasiyetine göre programın hazır. Bugünkü ağrı skorlarına, ölçümlerine ve aktif fazına göre programını nasıl optimize edelim?'
     }
   ]);
 
@@ -324,7 +368,31 @@ export default function App() {
     return () => clearInterval(interval);
   }, [config.supabaseUrl, config.supabaseKey]);
 
-  // Her güncellemede bugünün snapshot'ını history[todayDateStr] içinde de canlı tut
+  // Zamanlanmış Su ve Fizik Tedavi Hatırlatıcısı (10:00 - 21:00 arası 2 saatte bir)
+  useEffect(() => {
+    if (!config.remindersEnabled || !('Notification' in window) || Notification.permission !== 'granted') return;
+    const checkReminder = () => {
+      const now = new Date();
+      const hr = now.getHours();
+      const min = now.getMinutes();
+      if (min === 0 && lastNotifiedHourRef.current !== hr) {
+        if (hr >= 10 && hr <= 20 && hr % 2 === 0) {
+          lastNotifiedHourRef.current = hr;
+          new Notification('Su & Hidrasyon Hatırlatıcısı 💧', {
+            body: `Günlük su hedefine ulaşmak için 1 bardak (+250 ml) su içme zamanı!`
+          });
+        } else if (hr === 21) {
+          lastNotifiedHourRef.current = hr;
+          new Notification('Günlük Fizik Tedavi & Anket Zamanı 🛡️', {
+            body: '15 dakikalık fizik tedavi rutinini ve günlük değerlendirme anketini tamamlamayı unutma.'
+          });
+        }
+      }
+    };
+    const remInterval = setInterval(checkReminder, 30000);
+    return () => clearInterval(remInterval);
+  }, [config.remindersEnabled]);
+
   const updateStateAndSync = (updater) => {
     setState((prev) => {
       const next = typeof updater === 'function' ? updater(prev) : updater;
@@ -419,6 +487,29 @@ export default function App() {
     setTimeout(() => setSurveySavedToast(false), 3000);
   };
 
+  const addBodyMetric = () => {
+    const w = parseFloat(weightInput.replace(',', '.'));
+    const wst = parseFloat(waistInput.replace(',', '.'));
+    if (isNaN(w) && isNaN(wst)) return;
+
+    updateStateAndSync((prev) => {
+      const list = prev.bodyMetrics || [];
+      const last = list[list.length - 1] || { weight: 97, waist: 106 };
+      const newEntry = {
+        date: todayDateStr,
+        weight: !isNaN(w) ? w : last.weight,
+        waist: !isNaN(wst) ? wst : last.waist
+      };
+      const filtered = list.filter((m) => m.date !== todayDateStr);
+      return {
+        ...prev,
+        bodyMetrics: [...filtered, newEntry].sort((a, b) => a.date.localeCompare(b.date))
+      };
+    });
+    setWeightInput('');
+    setWaistInput('');
+  };
+
   const requestNotificationPermission = async () => {
     if (!('Notification' in window)) {
       alert('Tarayıcınız bildirimleri desteklemiyor.');
@@ -426,9 +517,34 @@ export default function App() {
     }
     const perm = await Notification.requestPermission();
     if (perm === 'granted') {
-      new Notification('Kişisel Koç Aktif!', {
-        body: 'Su içme ve fizik tedavi hatırlatıcıların başarıyla etkinleştirildi.'
+      const updatedCfg = { ...config, remindersEnabled: true };
+      setConfig(updatedCfg);
+      localStorage.setItem('rehab_coach_config', JSON.stringify(updatedCfg));
+      new Notification('Akıllı Hatırlatıcılar Aktif! 🔔', {
+        body: '10:00–21:00 arası 2 saatte bir su ve akşam 21:00 fizik tedavi hatırlatması açık.'
       });
+    }
+  };
+
+  // Tek Tıkla Ayar Aktarım Kodu Üretme & Yükleme
+  const handleCopySyncCode = () => {
+    const code = btoa(unescape(encodeURIComponent(JSON.stringify(config))));
+    navigator.clipboard.writeText(code);
+    setCopiedSyncCode(true);
+    setTimeout(() => setCopiedSyncCode(false), 2500);
+  };
+
+  const handleImportSyncCode = () => {
+    try {
+      const decoded = JSON.parse(decodeURIComponent(escape(atob(importCodeInput.trim()))));
+      if (decoded.supabaseUrl || decoded.geminiKey) {
+        setConfig((prev) => ({ ...prev, ...decoded }));
+        localStorage.setItem('rehab_coach_config', JSON.stringify({ ...config, ...decoded }));
+        setImportCodeInput('');
+        alert('Tüm ayarlar başarıyla aktarıldı! Kaydet butonuna basarak eşitlemeyi başlatabilirsin.');
+      }
+    } catch {
+      alert('Geçersiz ayar kodu! Lütfen kodun tamamını kopyaladığından emin ol.');
     }
   };
 
@@ -450,7 +566,11 @@ export default function App() {
     }
 
     const s = state.dailySurvey || DEFAULT_SURVEY;
-    const systemContext = `Sen profesyonel bir fizik tedavi ve fitness koçusun. Danışan: 1.73 boy, 97 kg (hedef: göbek yağlarını eritip kaslanmak). Sakatlıklar: 1) Sol diz menisküs (max 45 derece bükülme sınırı, koşu/tam squat yasak), 2) İki ayakta Haglund/Aşil tendiniti (merdiven heel drop ve koşu yasak, düz zemin izometrik calf raise ve yüksek sele bisiklet uygun), 3) Sağ el bileği eski çatlak (push-up bar ve neutral grip kullanıyor). Bugünkü ağrı skorları (1-10): Sol diz ${state.pain.knee}, Aşil ${state.pain.achilles}, Sağ bilek ${state.pain.wrist}. Bugünkü su tüketimi: ${state.waterMl}/${state.waterTargetMl} ml. Bugünkü anket durumu: Antrenman=${s.workoutStatus || 'belirtilmedi'}, Setler=${s.setsCompleted || 'belirtilmedi'}, Beslenme=${s.nutritionCompliance || 'belirtilmedi'}, Enerji=${s.energyScore}/5, Not="${s.dailyNote || ''}". Kısa, net ve uygulanabilir yanıt ver.`;
+    const phaseInfo = PHASES[state.currentPhase || 1];
+    const metrics = state.bodyMetrics || [];
+    const latestMetric = metrics[metrics.length - 1] || { weight: 97, waist: 106 };
+
+    const systemContext = `Sen profesyonel bir fizik tedavi ve fitness koçusun. Danışan: 1.73 boy, güncel kilo ${latestMetric.weight} kg, bel çevresi ${latestMetric.waist} cm (başlangıç 97 kg, hedef: göbek yağlarını eritip kaslanmak). Aktif Program Aşaması: ${phaseInfo.name} (${phaseInfo.weeks}, hedef ${phaseInfo.kcal}, ${phaseInfo.protein} protein). Sakatlıklar: 1) Sol diz menisküs (max 45 derece bükülme sınırı, koşu/tam squat yasak), 2) İki ayakta Haglund/Aşil tendiniti (merdiven heel drop ve koşu yasak, düz zemin izometrik calf raise ve yüksek sele bisiklet uygun), 3) Sağ el bileği eski çatlak (push-up bar ve neutral grip kullanıyor). Bugünkü ağrı skorları (1-10): Sol diz ${state.pain.knee}, Aşil ${state.pain.achilles}, Sağ bilek ${state.pain.wrist}. Bugünkü su tüketimi: ${state.waterMl}/${state.waterTargetMl} ml. Bugünkü anket: Antrenman=${s.workoutStatus || 'belirtilmedi'}, Setler=${s.setsCompleted || 'belirtilmedi'}, Beslenme=${s.nutritionCompliance || 'belirtilmedi'}, Enerji=${s.energyScore}/5, Not="${s.dailyNote || ''}". Kısa, net ve uygulanabilir yanıt ver.`;
 
     const tryGeminiModel = async (modelName) => {
       const res = await fetch(
@@ -487,11 +607,18 @@ export default function App() {
     }
   };
 
+  // Ağrı Koruma Filtresi Yardımcısı
+  const isExerciseRestricted = (riskArea) => {
+    if (!riskArea) return false;
+    return (state.pain?.[riskArea] || 0) >= 5;
+  };
+
+  const activePhase = PHASES[state.currentPhase || 1];
   const isHighPain = state.pain.knee >= 5 || state.pain.achilles >= 5 || state.pain.wrist >= 5;
   const waterPercent = Math.min(100, Math.round((state.waterMl / state.waterTargetMl) * 100));
   const currentSurvey = state.dailySurvey || DEFAULT_SURVEY;
 
-  // Rapor Hesaplamaları
+  // Rapor & Vücut Ölçüm Hesaplamaları
   const allHistory = {
     ...(state.history || {}),
     [todayDateStr]: buildDailySnapshot(state, todayDateStr)
@@ -519,6 +646,12 @@ export default function App() {
   const avgAchillesPain = monthEntries.length
     ? (monthEntries.reduce((acc, d) => acc + (d.pain?.achilles || 0), 0) / monthEntries.length).toFixed(1)
     : '-';
+
+  const sortedMetrics = [...(state.bodyMetrics || [])].sort((a, b) => a.date.localeCompare(b.date));
+  const firstMetric = sortedMetrics[0] || { weight: 97, waist: 106 };
+  const latestMetric = sortedMetrics[sortedMetrics.length - 1] || firstMetric;
+  const weightDiff = (latestMetric.weight - firstMetric.weight).toFixed(1);
+  const waistDiff = (latestMetric.waist - firstMetric.waist).toFixed(1);
 
   const changeReportMonth = (delta) => {
     const d = new Date(rYear, rMonthNum - 1 + delta, 1);
@@ -558,7 +691,7 @@ create policy "Public access" on user_rehab_state for all using (true) with chec
           </div>
           <div>
             <h1 className="font-bold text-base tracking-tight text-white">Rehab & Fit Koç</h1>
-            <p className="text-xs text-slate-400">{todayName} • Faz 1: Adaptasyon</p>
+            <p className="text-xs text-slate-400">{todayName} • {activePhase.name.split(':')[0]} ({activePhase.weeks})</p>
           </div>
         </div>
         <div className="flex items-center gap-2">
@@ -587,7 +720,7 @@ create policy "Public access" on user_rehab_state for all using (true) with chec
 
       {cloudStatus === 'error' && (
         <div className="bg-rose-500/10 border-b border-rose-500/30 px-4 py-2 text-xs text-rose-300 text-center">
-          Bulut Senkronizasyon Hatası: {cloudErrorMsg} (Ayarlar'dan URL/Key ve SQL kodunu kontrol et)
+          Bulut Senkronizasyon Hatası: {cloudErrorMsg}
         </div>
       )}
 
@@ -613,28 +746,54 @@ create policy "Public access" on user_rehab_state for all using (true) with chec
       <main className="max-w-3xl mx-auto p-4 space-y-5">
         {activeTab === 'dashboard' && (
           <>
-            {/* SABAH AĞRI SKORU */}
+            {/* AKTİF FAZ SEÇİCİ KARTI */}
+            <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-2.5">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-semibold text-emerald-400 flex items-center gap-1.5">
+                  <Layers className="w-4 h-4" /> Program Aşaması (12 Haftalık Döngü)
+                </span>
+                <span className="text-[11px] text-slate-400">{activePhase.weeks}</span>
+              </div>
+              <div className="grid grid-cols-3 gap-2">
+                {[1, 2, 3].map((pId) => (
+                  <button
+                    key={pId}
+                    onClick={() => updateStateAndSync((prev) => ({ ...prev, currentPhase: pId }))}
+                    className={`py-2 px-2 rounded-xl text-xs font-semibold border transition ${
+                      (state.currentPhase || 1) === pId
+                        ? 'bg-emerald-600 border-emerald-500 text-white'
+                        : 'bg-slate-950 border-slate-800 text-slate-400 hover:border-slate-700'
+                    }`}
+                  >
+                    Faz {pId} ({PHASES[pId].weeks})
+                  </button>
+                ))}
+              </div>
+              <p className="text-xs text-slate-400">{activePhase.desc}</p>
+            </div>
+
+            {/* SABAH AĞRI SKORU & OTOMATİK KORUMA */}
             <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-4">
               <div className="flex items-center justify-between">
                 <h2 className="font-semibold text-sm text-slate-200 flex items-center gap-2">
                   <ShieldCheck className="w-4 h-4 text-emerald-400" />
                   Sabah Ağrı & Sertlik Kontrolü (1-10)
                 </h2>
-                <span className="text-xs text-slate-400">Otomatik Yük Ayarı</span>
+                <span className="text-xs text-slate-400">5+ Otomatik Kısıtlama</span>
               </div>
 
               {isHighPain && (
                 <div className="bg-amber-500/10 border border-amber-500/30 rounded-xl p-3 flex items-start gap-2.5 text-amber-300 text-xs">
                   <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
                   <p>
-                    <strong>Koruma Modu Devrede:</strong> Ağrı skorun 5 veya üzerinde. Bugün bacak/kardiyo setlerini yarıya düşür, sadece düz zeminde izometrik fizik tedavi uygula.
+                    <strong>Otomatik Koruma Kalkanı Aktif:</strong> Ağrı skorun 5 veya üzerinde olduğu için riskli hareketler antrenman listende otomatik kısıtlandı ve güvenli alternatifleri işaretlendi.
                   </p>
                 </div>
               )}
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 {[
-                  { key: 'knee', label: 'Sol Diz (Menisküs)' },
+                  { key: 'knee', label: 'Sol Diz / Kasık' },
                   { key: 'achilles', label: 'Aşil & Haglund' },
                   { key: 'wrist', label: 'Sağ El Bileği' }
                 ].map((item) => (
@@ -663,18 +822,18 @@ create policy "Public access" on user_rehab_state for all using (true) with chec
               </div>
             </div>
 
-            {/* SU VE BESLENME ÖZET KARTLARI */}
-            <div className="grid grid-cols-2 gap-3">
+            {/* SU, BESLENME VE VÜCUT ÖLÇÜM ÖZETİ */}
+            <div className="grid grid-cols-3 gap-2.5">
               <div
                 onClick={() => setActiveTab('nutrition')}
-                className="bg-slate-900 border border-slate-800 rounded-2xl p-4 cursor-pointer hover:border-sky-500/40 transition"
+                className="bg-slate-900 border border-slate-800 rounded-2xl p-3.5 cursor-pointer hover:border-sky-500/40 transition"
               >
-                <div className="flex items-center justify-between mb-2">
-                  <Droplets className="w-5 h-5 text-sky-400" />
-                  <span className="text-xs font-semibold text-sky-400">%{waterPercent}</span>
+                <div className="flex items-center justify-between mb-1.5">
+                  <Droplets className="w-4 h-4 text-sky-400" />
+                  <span className="text-[11px] font-semibold text-sky-400">%{waterPercent}</span>
                 </div>
-                <div className="text-lg font-bold text-white">
-                  {state.waterMl} <span className="text-xs font-normal text-slate-400">/ {state.waterTargetMl} ml</span>
+                <div className="text-base font-bold text-white">
+                  {(state.waterMl / 1000).toFixed(2)} <span className="text-[11px] font-normal text-slate-400">Lt</span>
                 </div>
                 <div className="w-full bg-slate-800 h-1.5 rounded-full mt-2 overflow-hidden">
                   <div className="bg-sky-400 h-full transition-all" style={{ width: `${waterPercent}%` }} />
@@ -683,16 +842,30 @@ create policy "Public access" on user_rehab_state for all using (true) with chec
 
               <div
                 onClick={() => setActiveTab('nutrition')}
-                className="bg-slate-900 border border-slate-800 rounded-2xl p-4 cursor-pointer hover:border-emerald-500/40 transition"
+                className="bg-slate-900 border border-slate-800 rounded-2xl p-3.5 cursor-pointer hover:border-emerald-500/40 transition"
               >
-                <div className="flex items-center justify-between mb-2">
-                  <TrendingDown className="w-5 h-5 text-emerald-400" />
-                  <span className="text-xs font-semibold text-emerald-400">Hedef: 2.250 kcal</span>
+                <div className="flex items-center justify-between mb-1.5">
+                  <TrendingDown className="w-4 h-4 text-emerald-400" />
+                  <span className="text-[10px] font-semibold text-emerald-400">{activePhase.kcal}</span>
                 </div>
-                <div className="text-lg font-bold text-white">
-                  165g <span className="text-xs font-normal text-slate-400">Günlük Protein</span>
+                <div className="text-base font-bold text-white">
+                  {activePhase.protein} <span className="text-[11px] font-normal text-slate-400">Prot.</span>
                 </div>
-                <p className="text-xs text-slate-400 mt-1.5">Akşam karbonhidrat sıfır</p>
+                <p className="text-[10px] text-slate-400 mt-1">Akşam karb. 0</p>
+              </div>
+
+              <div
+                onClick={() => setActiveTab('reports')}
+                className="bg-slate-900 border border-slate-800 rounded-2xl p-3.5 cursor-pointer hover:border-amber-500/40 transition"
+              >
+                <div className="flex items-center justify-between mb-1.5">
+                  <Scale className="w-4 h-4 text-amber-400" />
+                  <span className="text-[10px] font-semibold text-amber-400">{weightDiff > 0 ? `+${weightDiff}` : weightDiff} kg</span>
+                </div>
+                <div className="text-base font-bold text-white">
+                  {latestMetric.weight} <span className="text-[11px] font-normal text-slate-400">kg</span>
+                </div>
+                <p className="text-[10px] text-slate-400 mt-1">Bel: {latestMetric.waist} cm</p>
               </div>
             </div>
 
@@ -710,7 +883,6 @@ create policy "Public access" on user_rehab_state for all using (true) with chec
                 )}
               </div>
 
-              {/* Soru 1 */}
               <div className="space-y-1.5">
                 <label className="text-xs text-slate-300 font-medium">1. Bugünkü planlanan antrenmanı yaptın mı?</label>
                 <div className="grid grid-cols-3 gap-2">
@@ -734,7 +906,6 @@ create policy "Public access" on user_rehab_state for all using (true) with chec
                 </div>
               </div>
 
-              {/* Soru 2 */}
               <div className="space-y-1.5">
                 <label className="text-xs text-slate-300 font-medium">2. Antrenmandaki setleri ve fizik tedaviyi tamamladın mı?</label>
                 <div className="grid grid-cols-3 gap-2">
@@ -758,7 +929,6 @@ create policy "Public access" on user_rehab_state for all using (true) with chec
                 </div>
               </div>
 
-              {/* Soru 3 */}
               <div className="space-y-1.5">
                 <label className="text-xs text-slate-300 font-medium">3. Beslenme planına (akşam karbonhidrat sıfır) uydun mu?</label>
                 <div className="grid grid-cols-3 gap-2">
@@ -782,7 +952,6 @@ create policy "Public access" on user_rehab_state for all using (true) with chec
                 </div>
               </div>
 
-              {/* Soru 4: Enerji ve Günlük Not */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
                 <div className="bg-slate-950 border border-slate-800 rounded-xl p-3">
                   <div className="flex justify-between text-xs mb-1.5">
@@ -818,7 +987,7 @@ create policy "Public access" on user_rehab_state for all using (true) with chec
               </button>
             </div>
 
-            {/* GÜNLÜK FİZİK TEDAVİ RUTİNİ */}
+            {/* GÜNLÜK FİZİK TEDAVİ RUTİNİ (AĞRI FİLTRELİ) */}
             <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-3">
               <div className="flex items-center justify-between">
                 <h2 className="font-semibold text-sm text-white">Günlük Fizik Tedavi Rutini (15 Dk)</h2>
@@ -832,30 +1001,44 @@ create policy "Public access" on user_rehab_state for all using (true) with chec
               <div className="space-y-2">
                 {PHYSIO_EXERCISES.map((ex) => {
                   const done = !!state.completedItems[ex.id];
+                  const restricted = isExerciseRestricted(ex.riskArea);
+                  const currentSets = ex.setsByPhase[state.currentPhase || 1];
                   return (
                     <div
                       key={ex.id}
                       onClick={() => toggleComplete(ex.id)}
-                      className={`p-3 rounded-xl border flex items-center justify-between cursor-pointer transition ${
-                        done ? 'bg-emerald-500/10 border-emerald-500/30 text-slate-400' : 'bg-slate-950 border-slate-800 text-slate-200'
+                      className={`p-3 rounded-xl border cursor-pointer transition space-y-1.5 ${
+                        restricted
+                          ? 'bg-rose-950/20 border-rose-500/40'
+                          : done
+                          ? 'bg-emerald-500/10 border-emerald-500/30 text-slate-400'
+                          : 'bg-slate-950 border-slate-800 text-slate-200'
                       }`}
                     >
-                      <div className="flex items-center gap-3">
-                        {done ? <CheckCircle2 className="w-5 h-5 text-emerald-400 shrink-0" /> : <Circle className="w-5 h-5 text-slate-600 shrink-0" />}
-                        <div>
-                          <p className={`text-sm font-medium ${done ? 'line-through' : ''}`}>{ex.name}</p>
-                          <p className="text-xs text-slate-400">{ex.target} • {ex.sets}</p>
+                      <div className="flex items-center justify-between">
+                        <div className="flex items-center gap-3">
+                          {done ? <CheckCircle2 className="w-5 h-5 text-emerald-400 shrink-0" /> : <Circle className="w-5 h-5 text-slate-600 shrink-0" />}
+                          <div>
+                            <p className={`text-sm font-medium ${done ? 'line-through' : ''}`}>{ex.name}</p>
+                            <p className="text-xs text-slate-400">{ex.target} • {currentSets}</p>
+                          </div>
                         </div>
+                        <button
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            startTimer(ex.timerSec, ex.name);
+                          }}
+                          className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-emerald-600 text-xs font-medium text-white transition"
+                        >
+                          ⏱️ {ex.timerSec}s
+                        </button>
                       </div>
-                      <button
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          startTimer(ex.timerSec, ex.name);
-                        }}
-                        className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-emerald-600 text-xs font-medium text-white transition"
-                      >
-                        ⏱️ {ex.timerSec}s
-                      </button>
+                      {restricted && (
+                        <div className="text-[11px] text-rose-300 bg-rose-500/10 border border-rose-500/20 rounded-lg px-2.5 py-1.5 flex items-center gap-1.5">
+                          <ShieldAlert className="w-3.5 h-3.5 shrink-0" />
+                          <span><strong>Ağrı Koruması:</strong> {ex.safeAlt}</span>
+                        </div>
+                      )}
                     </div>
                   );
                 })}
@@ -899,9 +1082,14 @@ create policy "Public access" on user_rehab_state for all using (true) with chec
             </div>
 
             <div className="space-y-3">
-              <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4">
-                <h2 className="font-bold text-base text-white">{WORKOUT_DAYS[selectedDay].title}</h2>
-                <p className="text-xs text-emerald-400 mt-0.5">Odak: {WORKOUT_DAYS[selectedDay].focus}</p>
+              <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 flex items-center justify-between">
+                <div>
+                  <h2 className="font-bold text-base text-white">{WORKOUT_DAYS[selectedDay].title}</h2>
+                  <p className="text-xs text-emerald-400 mt-0.5">Odak: {WORKOUT_DAYS[selectedDay].focus}</p>
+                </div>
+                <span className="text-xs bg-slate-950 border border-slate-800 px-2.5 py-1 rounded-lg text-slate-300">
+                  Faz {state.currentPhase || 1}
+                </span>
               </div>
 
               {WORKOUT_DAYS[selectedDay].exercises.length === 0 ? (
@@ -911,15 +1099,33 @@ create policy "Public access" on user_rehab_state for all using (true) with chec
               ) : (
                 WORKOUT_DAYS[selectedDay].exercises.map((ex) => {
                   const done = !!state.completedItems[ex.id];
+                  const restricted = isExerciseRestricted(ex.riskArea);
+                  const currentSets = ex.setsByPhase[state.currentPhase || 1];
                   return (
-                    <div key={ex.id} className="bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden">
+                    <div
+                      key={ex.id}
+                      className={`bg-slate-900 border rounded-2xl overflow-hidden ${
+                        restricted ? 'border-rose-500/50' : 'border-slate-800'
+                      }`}
+                    >
                       <div className="p-4 space-y-2.5">
+                        {restricted && (
+                          <div className="bg-rose-500/15 border border-rose-500/30 rounded-xl p-2.5 text-xs text-rose-200 flex items-start gap-2">
+                            <ShieldAlert className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
+                            <div>
+                              <strong>Bugün Kısıtlandı (Ağrı Skoru 5+):</strong> {ex.safeAlt}
+                            </div>
+                          </div>
+                        )}
+
                         <div className="flex items-start justify-between gap-2">
                           <div onClick={() => toggleComplete(ex.id)} className="flex items-start gap-3 cursor-pointer">
                             {done ? <CheckCircle2 className="w-5 h-5 text-emerald-400 mt-0.5" /> : <Circle className="w-5 h-5 text-slate-600 mt-0.5" />}
                             <div>
-                              <h3 className={`font-semibold text-sm ${done ? 'line-through text-slate-500' : 'text-white'}`}>{ex.name}</h3>
-                              <p className="text-xs text-emerald-400 font-medium">{ex.sets}</p>
+                              <h3 className={`font-semibold text-sm ${done ? 'line-through text-slate-500' : restricted ? 'text-rose-200' : 'text-white'}`}>
+                                {ex.name}
+                              </h3>
+                              <p className="text-xs text-emerald-400 font-medium">{currentSets}</p>
                             </div>
                           </div>
                           <button
@@ -1059,7 +1265,7 @@ create policy "Public access" on user_rehab_state for all using (true) with chec
 
             <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-3">
               <div className="flex items-center justify-between">
-                <h2 className="font-bold text-sm text-white">Günlük Beslenme Planı (2.250 kcal | 165g Protein)</h2>
+                <h2 className="font-bold text-sm text-white">Günlük Beslenme Planı ({activePhase.kcal} | {activePhase.protein} Protein)</h2>
               </div>
               <div className="space-y-2.5">
                 {MEAL_PLAN.map((meal) => {
@@ -1085,9 +1291,63 @@ create policy "Public access" on user_rehab_state for all using (true) with chec
           </div>
         )}
 
-        {/* RAPORLAR & TAKİP SEKMESİ */}
+        {/* RAPORLAR & VÜCUT ÖLÇÜM SEKMESİ */}
         {activeTab === 'reports' && (
           <div className="space-y-4">
+            {/* HAFTALIK KİLO & BEL ÇEVRESİ TAKİBİ */}
+            <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-3">
+              <div className="flex items-center justify-between">
+                <h2 className="font-bold text-sm text-white flex items-center gap-2">
+                  <Scale className="w-4 h-4 text-amber-400" />
+                  Kilo & Bel Çevresi İlerleme Takibi
+                </h2>
+                <div className="text-xs font-semibold">
+                  <span className={Number(weightDiff) <= 0 ? 'text-emerald-400' : 'text-amber-400'}>
+                    {Number(weightDiff) > 0 ? `+${weightDiff}` : weightDiff} kg
+                  </span>
+                  <span className="text-slate-600 mx-1.5">|</span>
+                  <span className={Number(waistDiff) <= 0 ? 'text-emerald-400' : 'text-amber-400'}>
+                    {Number(waistDiff) > 0 ? `+${waistDiff}` : waistDiff} cm bel
+                  </span>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-3 gap-2">
+                <input
+                  type="number"
+                  step="0.1"
+                  value={weightInput}
+                  onChange={(e) => setWeightInput(e.target.value)}
+                  placeholder={`Kilo (Son: ${latestMetric.weight})`}
+                  className="bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-white placeholder-slate-500"
+                />
+                <input
+                  type="number"
+                  step="0.5"
+                  value={waistInput}
+                  onChange={(e) => setWaistInput(e.target.value)}
+                  placeholder={`Bel cm (Son: ${latestMetric.waist})`}
+                  className="bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-white placeholder-slate-500"
+                />
+                <button
+                  onClick={addBodyMetric}
+                  className="bg-emerald-600 hover:bg-emerald-500 rounded-xl text-xs font-semibold text-white flex items-center justify-center gap-1"
+                >
+                  <Plus className="w-4 h-4" /> Ölçüm Ekle
+                </button>
+              </div>
+
+              <div className="flex gap-2 overflow-x-auto pb-1">
+                {sortedMetrics.slice().reverse().map((m, idx) => (
+                  <div key={idx} className="bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 shrink-0 text-xs">
+                    <span className="text-[10px] text-slate-400 block">{m.date}</span>
+                    <span className="font-bold text-white">{m.weight} kg</span>
+                    <span className="text-slate-400 ml-1.5">• {m.waist} cm</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+
             {/* AY SEÇİCİ */}
             <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 flex items-center justify-between">
               <button
@@ -1138,7 +1398,7 @@ create policy "Public access" on user_rehab_state for all using (true) with chec
               </div>
             </div>
 
-            {/* AYLIK TAKVİM MATRİSİ (GÜN SEÇİCİ) */}
+            {/* AYLIK TAKVİM MATRİSİ */}
             <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-3">
               <div className="flex items-center justify-between">
                 <h3 className="font-semibold text-sm text-white">Aylık Günlük Takip Çizelgesi</h3>
@@ -1178,7 +1438,6 @@ create policy "Public access" on user_rehab_state for all using (true) with chec
                   );
                 })}
               </div>
-              <p className="text-[11px] text-slate-500 text-center">Detaylı günlük raporu görmek için yukarıdan bir güne dokun.</p>
             </div>
 
             {/* SEÇİLİ GÜNÜN DETAYLI RAPORU */}
@@ -1216,7 +1475,6 @@ create policy "Public access" on user_rehab_state for all using (true) with chec
                 </div>
               </div>
 
-              {/* Anket Cevap Özeti */}
               <div className="bg-slate-950 border border-slate-800 rounded-xl p-3 space-y-1.5 text-xs">
                 <div className="flex justify-between">
                   <span className="text-slate-400">Antrenman Durumu:</span>
@@ -1272,7 +1530,7 @@ create policy "Public access" on user_rehab_state for all using (true) with chec
                 <Bot className="w-5 h-5 text-emerald-400" />
                 <div>
                   <h2 className="font-bold text-sm text-white">Gemini AI Kişisel Fizik Tedavi & Spor Koçu</h2>
-                  <p className="text-xs text-slate-400">Ağrı skorlarını, su ve anket verilerini anlık bilir</p>
+                  <p className="text-xs text-slate-400">Faz {state.currentPhase || 1} • Kilo, ağrı ve anket verilerini bilir</p>
                 </div>
               </div>
             </div>
@@ -1312,7 +1570,7 @@ create policy "Public access" on user_rehab_state for all using (true) with chec
         )}
       </main>
 
-      {/* ALT NAVİGASYON BARI (5 SEKME) */}
+      {/* ALT NAVİGASYON BARI */}
       <nav className="fixed bottom-0 inset-x-0 bg-slate-900/95 backdrop-blur border-t border-slate-800 px-1 py-2 z-30">
         <div className="max-w-3xl mx-auto grid grid-cols-5 gap-1">
           {[
@@ -1345,7 +1603,7 @@ create policy "Public access" on user_rehab_state for all using (true) with chec
         <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
           <div className="bg-slate-900 border border-slate-800 rounded-2xl max-w-lg w-full p-5 space-y-4 max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between">
-              <h2 className="font-bold text-base text-white">Bulut, AI Koç ve Bildirim Ayarları</h2>
+              <h2 className="font-bold text-base text-white">Bulut, AI Koç ve Cihaz Aktarım Ayarları</h2>
               <button onClick={() => setShowSettings(false)} className="text-slate-400 hover:text-white text-sm">Kapat</button>
             </div>
 
@@ -1389,11 +1647,43 @@ create policy "Public access" on user_rehab_state for all using (true) with chec
                 />
               </div>
 
+              {/* TEK TIKLA CİHAZ AKTARIM KODU */}
+              <div className="bg-slate-950 border border-slate-800 rounded-xl p-3 space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-semibold text-slate-300 flex items-center gap-1.5">
+                    <Share2 className="w-3.5 h-3.5 text-sky-400" /> Hızlı Cihaz Kurulum Kodu
+                  </span>
+                  <button
+                    onClick={handleCopySyncCode}
+                    className="text-xs text-sky-400 hover:underline flex items-center gap-1"
+                  >
+                    {copiedSyncCode ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                    {copiedSyncCode ? 'Ayar Kodu Kopyalandı!' : 'Tüm Ayarları Tek Kodla Kopyala'}
+                  </button>
+                </div>
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    value={importCodeInput}
+                    onChange={(e) => setImportCodeInput(e.target.value)}
+                    placeholder="Başka cihazdan kopyaladığın ayar kodunu buraya yapıştır..."
+                    className="flex-1 bg-slate-900 border border-slate-800 rounded-lg px-2.5 py-1.5 text-[11px] text-white"
+                  />
+                  <button
+                    onClick={handleImportSyncCode}
+                    className="px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-xs font-semibold text-white"
+                  >
+                    Aktar
+                  </button>
+                </div>
+              </div>
+
               <button
                 onClick={requestNotificationPermission}
                 className="w-full py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-sky-400 flex items-center justify-center gap-2"
               >
-                <Bell className="w-4 h-4" /> Su & Antrenman Bildirimlerine İzin Ver
+                <Bell className="w-4 h-4" />
+                {config.remindersEnabled ? 'Zamanlanmış Su & Fizik Tedavi Hatırlatıcıları Açık ✓' : 'Zamanlanmış Su & Fizik Tedavi Bildirimlerini Aç'}
               </button>
 
               <div className="bg-slate-950 border border-slate-800 rounded-xl p-3 space-y-2">
