@@ -3,7 +3,8 @@ import {
   Activity, Droplets, Dumbbell, Utensils, Bot, Settings, 
   CheckCircle2, Circle, RefreshCw, Coffee, AlertTriangle, 
   ShieldCheck, TrendingDown, Bell, Database, Key, Copy, 
-  Check, Send, Video, Flame
+  Check, Send, Video, Flame, BarChart3, ClipboardCheck,
+  Calendar, ChevronLeft, ChevronRight, RotateCcw
 } from 'lucide-react';
 import { createClient } from '@supabase/supabase-js';
 
@@ -117,6 +118,38 @@ const MEAL_PLAN = [
 ];
 
 const DAYS_LIST = ['Pazar', 'Pazartesi', 'Salı', 'Çarşamba', 'Perşembe', 'Cuma', 'Cumartesi'];
+const MONTHS_TR = ['Ocak', 'Şubat', 'Mart', 'Nisan', 'Mayıs', 'Haziran', 'Temmuz', 'Ağustos', 'Eylül', 'Ekim', 'Kasım', 'Aralık'];
+
+const DEFAULT_SURVEY = {
+  workoutStatus: '', // 'tam' | 'kismi' | 'yapilmadi'
+  setsCompleted: '', // 'evet' | 'azaltildi' | 'sadece_fizyo'
+  nutritionCompliance: '', // 'tam' | 'kismi' | 'kacamak'
+  energyScore: 3,
+  dailyNote: '',
+  savedAt: null
+};
+
+// Günlük snapshot oluşturucu
+const buildDailySnapshot = (st, dateStr) => {
+  const completedKeys = Object.keys(st.completedItems || {}).filter((k) => st.completedItems[k]);
+  const physioCount = completedKeys.filter((k) => k.startsWith('physio_')).length;
+  const workoutCount = completedKeys.filter((k) => !k.startsWith('physio_') && !k.startsWith('meal_')).length;
+  const mealCount = completedKeys.filter((k) => k.startsWith('meal_')).length;
+
+  return {
+    date: dateStr,
+    dayName: DAYS_LIST[new Date(dateStr + 'T12:00:00').getDay()],
+    waterMl: st.waterMl || 0,
+    waterTargetMl: st.waterTargetMl || 3000,
+    coffeeCount: st.coffeeCount || 0,
+    pain: st.pain || { knee: 2, achilles: 3, wrist: 1 },
+    completedIds: completedKeys,
+    physioCount,
+    workoutCount,
+    mealCount,
+    survey: st.dailySurvey || DEFAULT_SURVEY
+  };
+};
 
 export default function App() {
   const todayName = DAYS_LIST[new Date().getDay()];
@@ -126,8 +159,13 @@ export default function App() {
   const [selectedDay, setSelectedDay] = useState(todayName);
   const [showSettings, setShowSettings] = useState(false);
   const [copiedSql, setCopiedSql] = useState(false);
-  const [cloudStatus, setCloudStatus] = useState('offline'); // 'offline' | 'syncing' | 'connected' | 'error'
+  const [cloudStatus, setCloudStatus] = useState('offline');
   const [cloudErrorMsg, setCloudErrorMsg] = useState('');
+  const [surveySavedToast, setSurveySavedToast] = useState(false);
+
+  // Raporlar Sekmesi State'leri
+  const [reportMonth, setReportMonth] = useState(() => todayDateStr.slice(0, 7)); // YYYY-MM
+  const [selectedReportDate, setSelectedReportDate] = useState(todayDateStr);
 
   const [config, setConfig] = useState(() => {
     const saved = localStorage.getItem('rehab_coach_config');
@@ -144,21 +182,34 @@ export default function App() {
       waterTargetMl: 3000,
       coffeeCount: 0,
       completedItems: {},
-      exerciseNotes: {}
+      exerciseNotes: {},
+      dailySurvey: DEFAULT_SURVEY,
+      history: {}
     };
     if (!saved) return defaultState;
     const parsed = JSON.parse(saved);
-    if (parsed.lastDate !== todayDateStr) {
+    if (parsed.lastDate && parsed.lastDate !== todayDateStr) {
+      const prevArchive = buildDailySnapshot(parsed, parsed.lastDate);
       return {
         ...parsed,
         lastDate: todayDateStr,
         waterMl: 0,
         waterTargetMl: 3000,
         coffeeCount: 0,
-        completedItems: {}
+        completedItems: {},
+        dailySurvey: DEFAULT_SURVEY,
+        history: {
+          ...(parsed.history || {}),
+          [parsed.lastDate]: prevArchive
+        }
       };
     }
-    return parsed;
+    return {
+      ...defaultState,
+      ...parsed,
+      dailySurvey: parsed.dailySurvey || DEFAULT_SURVEY,
+      history: parsed.history || {}
+    };
   });
 
   const [timer, setTimer] = useState({ active: false, seconds: 0, label: '' });
@@ -169,7 +220,7 @@ export default function App() {
   const [messages, setMessages] = useState([
     {
       role: 'assistant',
-      text: 'Merhaba! Sol diz (45° sınırı), iki Aşil (Haglund) ve sağ el bileği hassasiyetine göre programın hazır. Bugünkü ağrı skorlarına göre antrenmanını veya beslenmeni nasıl optimize edelim?'
+      text: 'Merhaba! Sol diz (45° sınırı), iki Aşil (Haglund) ve sağ el bileği hassasiyetine göre programın hazır. Bugünkü ağrı skorlarına ve anket sonuçlarına göre programını nasıl optimize edelim?'
     }
   ]);
 
@@ -184,7 +235,6 @@ export default function App() {
     }
   };
 
-  // Buluttan Veri Çekme Fonksiyonu
   const pullFromCloud = async (silent = false) => {
     const supabase = getSupabase();
     if (!supabase) {
@@ -211,11 +261,24 @@ export default function App() {
       if (data?.data) {
         const remote = data.data;
         setState((local) => {
-          // Eğer buluttaki veri daha yeniyse yerel veriyi güncelle
           if ((remote.updatedAt || 0) > (local.updatedAt || 0)) {
-            const merged = remote.lastDate !== todayDateStr
-              ? { ...remote, lastDate: todayDateStr, waterMl: 0, waterTargetMl: 3000, coffeeCount: 0, completedItems: {} }
-              : remote;
+            let merged = remote;
+            if (remote.lastDate && remote.lastDate !== todayDateStr) {
+              const prevArchive = buildDailySnapshot(remote, remote.lastDate);
+              merged = {
+                ...remote,
+                lastDate: todayDateStr,
+                waterMl: 0,
+                waterTargetMl: 3000,
+                coffeeCount: 0,
+                completedItems: {},
+                dailySurvey: DEFAULT_SURVEY,
+                history: {
+                  ...(remote.history || {}),
+                  [remote.lastDate]: prevArchive
+                }
+              };
+            }
             localStorage.setItem('rehab_coach_state', JSON.stringify(merged));
             return merged;
           }
@@ -228,7 +291,6 @@ export default function App() {
     }
   };
 
-  // Buluta Veri Yazma Fonksiyonu
   const pushToCloud = async (newState) => {
     localStorage.setItem('rehab_coach_state', JSON.stringify(newState));
     const supabase = getSupabase();
@@ -256,24 +318,31 @@ export default function App() {
     }
   };
 
-  // İlk açılışta ve her 10 saniyede bir bulutu kontrol et
   useEffect(() => {
     pullFromCloud();
     const interval = setInterval(() => pullFromCloud(true), 10000);
     return () => clearInterval(interval);
   }, [config.supabaseUrl, config.supabaseKey]);
 
-  // State güncelleyici yardımcı (hem yereli hem bulutu günceller)
+  // Her güncellemede bugünün snapshot'ını history[todayDateStr] içinde de canlı tut
   const updateStateAndSync = (updater) => {
     setState((prev) => {
       const next = typeof updater === 'function' ? updater(prev) : updater;
-      const stamped = { ...next, updatedAt: Date.now() };
+      const todaySnap = buildDailySnapshot(next, todayDateStr);
+      const stamped = {
+        ...next,
+        lastDate: todayDateStr,
+        updatedAt: Date.now(),
+        history: {
+          ...(next.history || {}),
+          [todayDateStr]: todaySnap
+        }
+      };
       pushToCloud(stamped);
       return stamped;
     });
   };
 
-  // Sayaç Mantığı
   useEffect(() => {
     if (timer.active && timer.seconds > 0) {
       timerRef.current = setTimeout(() => {
@@ -310,6 +379,15 @@ export default function App() {
     }));
   };
 
+  const resetTodayWater = () => {
+    updateStateAndSync((prev) => ({
+      ...prev,
+      waterMl: 0,
+      waterTargetMl: 3000,
+      coffeeCount: 0
+    }));
+  };
+
   const addCoffeeTax = (label) => {
     updateStateAndSync((prev) => ({
       ...prev,
@@ -317,6 +395,28 @@ export default function App() {
       waterTargetMl: prev.waterTargetMl + 250
     }));
     alert(`${label} kaydedildi! Kafein dengesi için günlük su hedefine +250 ml eklendi.`);
+  };
+
+  const updateSurveyField = (field, value) => {
+    updateStateAndSync((prev) => ({
+      ...prev,
+      dailySurvey: {
+        ...(prev.dailySurvey || DEFAULT_SURVEY),
+        [field]: value
+      }
+    }));
+  };
+
+  const saveDailySurvey = () => {
+    updateStateAndSync((prev) => ({
+      ...prev,
+      dailySurvey: {
+        ...(prev.dailySurvey || DEFAULT_SURVEY),
+        savedAt: new Date().toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' })
+      }
+    }));
+    setSurveySavedToast(true);
+    setTimeout(() => setSurveySavedToast(false), 3000);
   };
 
   const requestNotificationPermission = async () => {
@@ -332,7 +432,6 @@ export default function App() {
     }
   };
 
-  // Gemini AI Koç Sorgusu (Yedekli Model ve Detaylı Hata Yönetimi)
   const handleSendChat = async () => {
     if (!chatInput.trim()) return;
     const userMsg = chatInput;
@@ -350,7 +449,8 @@ export default function App() {
       return;
     }
 
-    const systemContext = `Sen profesyonel bir fizik tedavi ve fitness koçusun. Danışan: 1.73 boy, 97 kg (hedef: göbek yağlarını eritip kaslanmak). Sakatlıklar: 1) Sol diz menisküs (max 45 derece bükülme sınırı, koşu/tam squat yasak), 2) İki ayakta Haglund/Aşil tendiniti (merdiven heel drop ve koşu yasak, düz zemin izometrik calf raise ve yüksek sele bisiklet uygun), 3) Sağ el bileği eski çatlak (push-up bar ve neutral grip kullanıyor). Bugünkü ağrı skorları (1-10): Sol diz ${state.pain.knee}, Aşil ${state.pain.achilles}, Sağ bilek ${state.pain.wrist}. Bugünkü su tüketimi: ${state.waterMl}/${state.waterTargetMl} ml. Kısa, net ve uygulanabilir yanıt ver.`;
+    const s = state.dailySurvey || DEFAULT_SURVEY;
+    const systemContext = `Sen profesyonel bir fizik tedavi ve fitness koçusun. Danışan: 1.73 boy, 97 kg (hedef: göbek yağlarını eritip kaslanmak). Sakatlıklar: 1) Sol diz menisküs (max 45 derece bükülme sınırı, koşu/tam squat yasak), 2) İki ayakta Haglund/Aşil tendiniti (merdiven heel drop ve koşu yasak, düz zemin izometrik calf raise ve yüksek sele bisiklet uygun), 3) Sağ el bileği eski çatlak (push-up bar ve neutral grip kullanıyor). Bugünkü ağrı skorları (1-10): Sol diz ${state.pain.knee}, Aşil ${state.pain.achilles}, Sağ bilek ${state.pain.wrist}. Bugünkü su tüketimi: ${state.waterMl}/${state.waterTargetMl} ml. Bugünkü anket durumu: Antrenman=${s.workoutStatus || 'belirtilmedi'}, Setler=${s.setsCompleted || 'belirtilmedi'}, Beslenme=${s.nutritionCompliance || 'belirtilmedi'}, Enerji=${s.energyScore}/5, Not="${s.dailyNote || ''}". Kısa, net ve uygulanabilir yanıt ver.`;
 
     const tryGeminiModel = async (modelName) => {
       const res = await fetch(
@@ -374,7 +474,7 @@ export default function App() {
       if (data?.error) {
         setMessages((prev) => [
           ...prev,
-          { role: 'assistant', text: `Google API Hatası: ${data.error.message} (Lütfen Ayarlar'dan API anahtarını başında/sonunda boşluk olmadan yeniden yapıştır).` }
+          { role: 'assistant', text: `Google API Hatası: ${data.error.message}` }
         ]);
       } else {
         const reply = data?.candidates?.[0]?.content?.parts?.[0]?.text || 'Boş yanıt döndü, tekrar dene.';
@@ -389,6 +489,55 @@ export default function App() {
 
   const isHighPain = state.pain.knee >= 5 || state.pain.achilles >= 5 || state.pain.wrist >= 5;
   const waterPercent = Math.min(100, Math.round((state.waterMl / state.waterTargetMl) * 100));
+  const currentSurvey = state.dailySurvey || DEFAULT_SURVEY;
+
+  // Rapor Hesaplamaları
+  const allHistory = {
+    ...(state.history || {}),
+    [todayDateStr]: buildDailySnapshot(state, todayDateStr)
+  };
+
+  const monthEntries = Object.values(allHistory)
+    .filter((item) => item.date && item.date.startsWith(reportMonth))
+    .sort((a, b) => b.date.localeCompare(a.date));
+
+  const [rYear, rMonthNum] = reportMonth.split('-').map(Number);
+  const daysInSelectedMonth = new Date(rYear, rMonthNum, 0).getDate();
+
+  const totalWaterMonth = monthEntries.reduce((acc, d) => acc + (d.waterMl || 0), 0);
+  const avgWaterMonth = monthEntries.length ? Math.round(totalWaterMonth / monthEntries.length) : 0;
+  const waterGoalHitDays = monthEntries.filter((d) => (d.waterMl || 0) >= (d.waterTargetMl || 3000)).length;
+  const completedWorkoutDays = monthEntries.filter(
+    (d) => d.survey?.workoutStatus === 'tam' || (d.workoutCount || 0) >= 2
+  ).length;
+  const partialWorkoutDays = monthEntries.filter(
+    (d) => d.survey?.workoutStatus === 'kismi' || ((d.workoutCount || 0) === 1 && d.survey?.workoutStatus !== 'tam')
+  ).length;
+  const avgKneePain = monthEntries.length
+    ? (monthEntries.reduce((acc, d) => acc + (d.pain?.knee || 0), 0) / monthEntries.length).toFixed(1)
+    : '-';
+  const avgAchillesPain = monthEntries.length
+    ? (monthEntries.reduce((acc, d) => acc + (d.pain?.achilles || 0), 0) / monthEntries.length).toFixed(1)
+    : '-';
+
+  const changeReportMonth = (delta) => {
+    const d = new Date(rYear, rMonthNum - 1 + delta, 1);
+    const nextStr = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+    setReportMonth(nextStr);
+  };
+
+  const activeDayReport = allHistory[selectedReportDate] || {
+    date: selectedReportDate,
+    dayName: DAYS_LIST[new Date(selectedReportDate + 'T12:00:00').getDay()],
+    waterMl: 0,
+    waterTargetMl: 3000,
+    coffeeCount: 0,
+    pain: { knee: 0, achilles: 0, wrist: 0 },
+    physioCount: 0,
+    workoutCount: 0,
+    mealCount: 0,
+    survey: DEFAULT_SURVEY
+  };
 
   const sqlSetupCode = `create table if not exists user_rehab_state (
   id text primary key,
@@ -436,14 +585,12 @@ create policy "Public access" on user_rehab_state for all using (true) with chec
         </div>
       </header>
 
-      {/* SUPABASE HATA UYARISI (VARSA) */}
       {cloudStatus === 'error' && (
         <div className="bg-rose-500/10 border-b border-rose-500/30 px-4 py-2 text-xs text-rose-300 text-center">
           Bulut Senkronizasyon Hatası: {cloudErrorMsg} (Ayarlar'dan URL/Key ve SQL kodunu kontrol et)
         </div>
       )}
 
-      {/* AKTİF SAYAÇ ÇUBUĞU */}
       {timer.active && (
         <div className="bg-emerald-600 text-white px-4 py-2.5 flex items-center justify-between sticky top-[61px] z-20 shadow-lg">
           <div className="flex items-center gap-2">
@@ -466,6 +613,7 @@ create policy "Public access" on user_rehab_state for all using (true) with chec
       <main className="max-w-3xl mx-auto p-4 space-y-5">
         {activeTab === 'dashboard' && (
           <>
+            {/* SABAH AĞRI SKORU */}
             <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-4">
               <div className="flex items-center justify-between">
                 <h2 className="font-semibold text-sm text-slate-200 flex items-center gap-2">
@@ -515,6 +663,7 @@ create policy "Public access" on user_rehab_state for all using (true) with chec
               </div>
             </div>
 
+            {/* SU VE BESLENME ÖZET KARTLARI */}
             <div className="grid grid-cols-2 gap-3">
               <div
                 onClick={() => setActiveTab('nutrition')}
@@ -547,6 +696,129 @@ create policy "Public access" on user_rehab_state for all using (true) with chec
               </div>
             </div>
 
+            {/* GÜNLÜK DEĞERLENDİRME ANKETİ */}
+            <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-4">
+              <div className="flex items-center justify-between">
+                <h2 className="font-semibold text-sm text-white flex items-center gap-2">
+                  <ClipboardCheck className="w-4 h-4 text-emerald-400" />
+                  Günlük Antrenman & Uyum Anketi
+                </h2>
+                {currentSurvey.savedAt && (
+                  <span className="text-[11px] bg-emerald-500/10 text-emerald-400 border border-emerald-500/30 px-2 py-0.5 rounded-full">
+                    Kayıtlı ({currentSurvey.savedAt})
+                  </span>
+                )}
+              </div>
+
+              {/* Soru 1 */}
+              <div className="space-y-1.5">
+                <label className="text-xs text-slate-300 font-medium">1. Bugünkü planlanan antrenmanı yaptın mı?</label>
+                <div className="grid grid-cols-3 gap-2">
+                  {[
+                    { id: 'tam', label: 'Tamamladım' },
+                    { id: 'kismi', label: 'Kısmen Yaptım' },
+                    { id: 'yapilmadi', label: 'Dinlenme / Ağrı' }
+                  ].map((opt) => (
+                    <button
+                      key={opt.id}
+                      onClick={() => updateSurveyField('workoutStatus', opt.id)}
+                      className={`py-2 px-2 rounded-xl text-xs font-medium border transition ${
+                        currentSurvey.workoutStatus === opt.id
+                          ? 'bg-emerald-600 border-emerald-500 text-white'
+                          : 'bg-slate-950 border-slate-800 text-slate-400 hover:border-slate-700'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Soru 2 */}
+              <div className="space-y-1.5">
+                <label className="text-xs text-slate-300 font-medium">2. Antrenmandaki setleri ve fizik tedaviyi tamamladın mı?</label>
+                <div className="grid grid-cols-3 gap-2">
+                  {[
+                    { id: 'evet', label: 'Tüm Setler Tamam' },
+                    { id: 'azaltildi', label: 'Setleri Azalttım' },
+                    { id: 'sadece_fizyo', label: 'Sadece Fizik Tedavi' }
+                  ].map((opt) => (
+                    <button
+                      key={opt.id}
+                      onClick={() => updateSurveyField('setsCompleted', opt.id)}
+                      className={`py-2 px-2 rounded-xl text-xs font-medium border transition ${
+                        currentSurvey.setsCompleted === opt.id
+                          ? 'bg-emerald-600 border-emerald-500 text-white'
+                          : 'bg-slate-950 border-slate-800 text-slate-400 hover:border-slate-700'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Soru 3 */}
+              <div className="space-y-1.5">
+                <label className="text-xs text-slate-300 font-medium">3. Beslenme planına (akşam karbonhidrat sıfır) uydun mu?</label>
+                <div className="grid grid-cols-3 gap-2">
+                  {[
+                    { id: 'tam', label: 'Tam Uyum' },
+                    { id: 'kismi', label: 'Kısmi Uyum' },
+                    { id: 'kacamak', label: 'Kaçamak Oldu' }
+                  ].map((opt) => (
+                    <button
+                      key={opt.id}
+                      onClick={() => updateSurveyField('nutritionCompliance', opt.id)}
+                      className={`py-2 px-2 rounded-xl text-xs font-medium border transition ${
+                        currentSurvey.nutritionCompliance === opt.id
+                          ? 'bg-sky-600 border-sky-500 text-white'
+                          : 'bg-slate-950 border-slate-800 text-slate-400 hover:border-slate-700'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Soru 4: Enerji ve Günlük Not */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                <div className="bg-slate-950 border border-slate-800 rounded-xl p-3">
+                  <div className="flex justify-between text-xs mb-1.5">
+                    <span className="text-slate-400">Genel Enerji & Toparlanma</span>
+                    <span className="font-bold text-emerald-400">{currentSurvey.energyScore} / 5</span>
+                  </div>
+                  <input
+                    type="range"
+                    min="1"
+                    max="5"
+                    value={currentSurvey.energyScore}
+                    onChange={(e) => updateSurveyField('energyScore', Number(e.target.value))}
+                    className="w-full accent-emerald-500 cursor-pointer"
+                  />
+                </div>
+                <div>
+                  <input
+                    type="text"
+                    value={currentSurvey.dailyNote}
+                    onChange={(e) => updateSurveyField('dailyNote', e.target.value)}
+                    placeholder="Günün notu (Örn: Kasık ağrısı azaldı, 45 dk yürüdüm)"
+                    className="w-full h-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2.5 text-xs text-slate-200 placeholder-slate-600 focus:outline-none focus:border-emerald-500"
+                  />
+                </div>
+              </div>
+
+              <button
+                onClick={saveDailySurvey}
+                className="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-xs font-semibold text-white transition flex items-center justify-center gap-2"
+              >
+                <CheckCircle2 className="w-4 h-4" />
+                {surveySavedToast ? 'Anket Kaydedildi ve Buluta İşlendi!' : 'Günlük Anketi Kaydet ve Raporla'}
+              </button>
+            </div>
+
+            {/* GÜNLÜK FİZİK TEDAVİ RUTİNİ */}
             <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-3">
               <div className="flex items-center justify-between">
                 <h2 className="font-semibold text-sm text-white">Günlük Fizik Tedavi Rutini (15 Dk)</h2>
@@ -590,6 +862,7 @@ create policy "Public access" on user_rehab_state for all using (true) with chec
               </div>
             </div>
 
+            {/* BUGÜNÜN PROGRAM KARTI */}
             <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 flex items-center justify-between">
               <div>
                 <span className="text-xs text-emerald-400 font-semibold uppercase">Bugünün Programı ({todayName})</span>
@@ -608,6 +881,7 @@ create policy "Public access" on user_rehab_state for all using (true) with chec
           </>
         )}
 
+        {/* ANTRENMAN SEKMESİ */}
         {activeTab === 'workout' && (
           <div className="space-y-4">
             <div className="flex gap-1.5 overflow-x-auto pb-1">
@@ -721,6 +995,7 @@ create policy "Public access" on user_rehab_state for all using (true) with chec
           </div>
         )}
 
+        {/* SU & ÖĞÜN SEKMESİ */}
         {activeTab === 'nutrition' && (
           <div className="space-y-4">
             <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-4">
@@ -730,7 +1005,7 @@ create policy "Public access" on user_rehab_state for all using (true) with chec
                     <Droplets className="w-5 h-5 text-sky-400" />
                     Akıllı Su & Kahve Vergisi Takibi
                   </h2>
-                  <p className="text-xs text-slate-400 mt-0.5">Hedef: 3 Matara (3.000 ml) + Kafein Telafisi</p>
+                  <p className="text-xs text-slate-400 mt-0.5">Hedef: {state.waterTargetMl} ml ({state.coffeeCount} kafein telafisi)</p>
                 </div>
                 <span className="text-xl font-bold text-sky-400">{state.waterMl} ml</span>
               </div>
@@ -744,10 +1019,25 @@ create policy "Public access" on user_rehab_state for all using (true) with chec
                   +250 ml Bardak
                 </button>
                 <button onClick={() => addWater(500)} className="py-2.5 rounded-xl bg-sky-500/10 border border-sky-500/30 text-sky-300 text-xs font-semibold hover:bg-sky-500/20">
-                  +500 ml Yarım Matara
+                  +500 ml Yarım
                 </button>
                 <button onClick={() => addWater(1000)} className="py-2.5 rounded-xl bg-sky-600 text-white text-xs font-semibold hover:bg-sky-500">
-                  +1.000 ml Tam Matara
+                  +1.000 ml Tam
+                </button>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  onClick={() => addWater(-250)}
+                  className="py-1.5 rounded-xl bg-slate-950 border border-slate-800 text-slate-400 hover:text-white text-xs flex items-center justify-center gap-1.5"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" /> -250 ml Geri Al
+                </button>
+                <button
+                  onClick={resetTodayWater}
+                  className="py-1.5 rounded-xl bg-slate-950 border border-slate-800 text-slate-400 hover:text-rose-400 text-xs"
+                >
+                  Bugünün Suyunu Sıfırla
                 </button>
               </div>
 
@@ -756,13 +1046,13 @@ create policy "Public access" on user_rehab_state for all using (true) with chec
                   onClick={() => addCoffeeTax('1 Kupa Kahve')}
                   className="flex-1 py-2 px-3 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-300 text-xs font-medium flex items-center justify-center gap-2 hover:bg-amber-500/20"
                 >
-                  <Coffee className="w-4 h-4" /> 1 Kupa Kahve İçtim (+250ml Hedef)
+                  <Coffee className="w-4 h-4" /> 1 Kupa Kahve (+250ml Hedef)
                 </button>
                 <button
                   onClick={() => addCoffeeTax('2 Bardak Çay')}
                   className="flex-1 py-2 px-3 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-300 text-xs font-medium flex items-center justify-center gap-2 hover:bg-amber-500/20"
                 >
-                  <Coffee className="w-4 h-4" /> 2 Bardak Çay İçtim (+250ml Hedef)
+                  <Coffee className="w-4 h-4" /> 2 Bardak Çay (+250ml Hedef)
                 </button>
               </div>
             </div>
@@ -795,6 +1085,186 @@ create policy "Public access" on user_rehab_state for all using (true) with chec
           </div>
         )}
 
+        {/* RAPORLAR & TAKİP SEKMESİ */}
+        {activeTab === 'reports' && (
+          <div className="space-y-4">
+            {/* AY SEÇİCİ */}
+            <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 flex items-center justify-between">
+              <button
+                onClick={() => changeReportMonth(-1)}
+                className="p-2 rounded-xl bg-slate-950 border border-slate-800 hover:border-slate-700 text-slate-300"
+              >
+                <ChevronLeft className="w-4 h-4" />
+              </button>
+              <div className="text-center">
+                <h2 className="font-bold text-base text-white flex items-center justify-center gap-2">
+                  <Calendar className="w-4 h-4 text-emerald-400" />
+                  {MONTHS_TR[rMonthNum - 1]} {rYear} Raporu
+                </h2>
+                <p className="text-xs text-slate-400">{monthEntries.length} günlük aktif kayıt bulundu</p>
+              </div>
+              <button
+                onClick={() => changeReportMonth(1)}
+                className="p-2 rounded-xl bg-slate-950 border border-slate-800 hover:border-slate-700 text-slate-300"
+              >
+                <ChevronRight className="w-4 h-4" />
+              </button>
+            </div>
+
+            {/* AYLIK ÖZET KARTLARI */}
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+              <div className="bg-slate-900 border border-slate-800 rounded-2xl p-3.5">
+                <span className="text-[11px] text-slate-400">Aylık Toplam Su</span>
+                <div className="text-lg font-bold text-sky-400 mt-1">{(totalWaterMonth / 1000).toFixed(1)} Lt</div>
+                <span className="text-[11px] text-slate-500">Ort: {avgWaterMonth} ml/gün</span>
+              </div>
+
+              <div className="bg-slate-900 border border-slate-800 rounded-2xl p-3.5">
+                <span className="text-[11px] text-slate-400">Su Hedefi Başarısı</span>
+                <div className="text-lg font-bold text-emerald-400 mt-1">{waterGoalHitDays} Gün</div>
+                <span className="text-[11px] text-slate-500">Hedefe tam ulaşım</span>
+              </div>
+
+              <div className="bg-slate-900 border border-slate-800 rounded-2xl p-3.5">
+                <span className="text-[11px] text-slate-400">Tamamlanan Antrenman</span>
+                <div className="text-lg font-bold text-emerald-400 mt-1">{completedWorkoutDays} Gün</div>
+                <span className="text-[11px] text-slate-500">+{partialWorkoutDays} kısmi gün</span>
+              </div>
+
+              <div className="bg-slate-900 border border-slate-800 rounded-2xl p-3.5">
+                <span className="text-[11px] text-slate-400">Ort. Ağrı (Diz / Aşil)</span>
+                <div className="text-lg font-bold text-amber-400 mt-1">{avgKneePain} / {avgAchillesPain}</div>
+                <span className="text-[11px] text-slate-500">10 üzerinden aylık ort.</span>
+              </div>
+            </div>
+
+            {/* AYLIK TAKVİM MATRİSİ (GÜN SEÇİCİ) */}
+            <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-3">
+              <div className="flex items-center justify-between">
+                <h3 className="font-semibold text-sm text-white">Aylık Günlük Takip Çizelgesi</h3>
+                <div className="flex items-center gap-2 text-[10px] text-slate-400">
+                  <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-emerald-500" /> Antrenman</span>
+                  <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-sky-500" /> Su Hedefi</span>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-7 gap-1.5">
+                {Array.from({ length: daysInSelectedMonth }, (_, i) => {
+                  const dayNum = i + 1;
+                  const dStr = `${reportMonth}-${String(dayNum).padStart(2, '0')}`;
+                  const rec = allHistory[dStr];
+                  const isSelected = selectedReportDate === dStr;
+                  const hasWorkout = rec && (rec.survey?.workoutStatus === 'tam' || (rec.workoutCount || 0) >= 1);
+                  const hasWater = rec && (rec.waterMl || 0) >= (rec.waterTargetMl || 3000);
+
+                  return (
+                    <button
+                      key={dStr}
+                      onClick={() => setSelectedReportDate(dStr)}
+                      className={`p-2 rounded-xl border flex flex-col items-center justify-center transition ${
+                        isSelected
+                          ? 'bg-emerald-600/20 border-emerald-500 text-white'
+                          : rec
+                          ? 'bg-slate-950 border-slate-800 text-slate-200 hover:border-slate-700'
+                          : 'bg-slate-950/40 border-slate-900 text-slate-600'
+                      }`}
+                    >
+                      <span className="text-xs font-bold">{dayNum}</span>
+                      <div className="flex gap-1 mt-1 h-1.5">
+                        {hasWorkout && <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />}
+                        {hasWater && <span className="w-1.5 h-1.5 rounded-full bg-sky-400" />}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+              <p className="text-[11px] text-slate-500 text-center">Detaylı günlük raporu görmek için yukarıdan bir güne dokun.</p>
+            </div>
+
+            {/* SEÇİLİ GÜNÜN DETAYLI RAPORU */}
+            <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-3">
+              <div className="flex items-center justify-between border-b border-slate-800 pb-2.5">
+                <div>
+                  <h3 className="font-bold text-sm text-white">
+                    {activeDayReport.date} ({activeDayReport.dayName}) Günlük Raporu
+                  </h3>
+                  <p className="text-xs text-slate-400">Su, Antrenman Setleri ve Anket Özeti</p>
+                </div>
+                {activeDayReport.date === todayDateStr && (
+                  <span className="text-[10px] bg-emerald-500/20 text-emerald-400 px-2 py-0.5 rounded-full font-semibold">Bugün</span>
+                )}
+              </div>
+
+              <div className="grid grid-cols-3 gap-2.5 text-center">
+                <div className="bg-slate-950 border border-slate-800 rounded-xl p-2.5">
+                  <span className="text-[11px] text-slate-400 block">İçilen Su</span>
+                  <span className="text-sm font-bold text-sky-400">
+                    {activeDayReport.waterMl} / {activeDayReport.waterTargetMl} ml
+                  </span>
+                </div>
+                <div className="bg-slate-950 border border-slate-800 rounded-xl p-2.5">
+                  <span className="text-[11px] text-slate-400 block">Tamamlanan Hareket</span>
+                  <span className="text-sm font-bold text-emerald-400">
+                    {activeDayReport.workoutCount} Antrenman • {activeDayReport.physioCount} Fizyo
+                  </span>
+                </div>
+                <div className="bg-slate-950 border border-slate-800 rounded-xl p-2.5">
+                  <span className="text-[11px] text-slate-400 block">Ağrı Skorları</span>
+                  <span className="text-xs font-bold text-amber-400">
+                    Diz:{activeDayReport.pain?.knee || '-'} Aşil:{activeDayReport.pain?.achilles || '-'}
+                  </span>
+                </div>
+              </div>
+
+              {/* Anket Cevap Özeti */}
+              <div className="bg-slate-950 border border-slate-800 rounded-xl p-3 space-y-1.5 text-xs">
+                <div className="flex justify-between">
+                  <span className="text-slate-400">Antrenman Durumu:</span>
+                  <span className="font-semibold text-slate-200">
+                    {activeDayReport.survey?.workoutStatus === 'tam'
+                      ? 'Tamamlandı'
+                      : activeDayReport.survey?.workoutStatus === 'kismi'
+                      ? 'Kısmen Yapıldı'
+                      : activeDayReport.survey?.workoutStatus === 'yapilmadi'
+                      ? 'Dinlenme / Ağrı'
+                      : 'Anket Doldurulmadı'}
+                  </span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-slate-400">Set & Fizik Tedavi Uyumu:</span>
+                  <span className="font-semibold text-slate-200">
+                    {activeDayReport.survey?.setsCompleted === 'evet'
+                      ? 'Tüm Setler Tamam'
+                      : activeDayReport.survey?.setsCompleted === 'azaltildi'
+                      ? 'Setler Azaltıldı'
+                      : activeDayReport.survey?.setsCompleted === 'sadece_fizyo'
+                      ? 'Sadece Fizik Tedavi'
+                      : '-'}
+                  </span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-slate-400">Beslenme Uyumu:</span>
+                  <span className="font-semibold text-slate-200">
+                    {activeDayReport.survey?.nutritionCompliance === 'tam'
+                      ? 'Tam Uyum'
+                      : activeDayReport.survey?.nutritionCompliance === 'kismi'
+                      ? 'Kısmi Uyum'
+                      : activeDayReport.survey?.nutritionCompliance === 'kacamak'
+                      ? 'Kaçamak Oldu'
+                      : '-'}
+                  </span>
+                </div>
+                {activeDayReport.survey?.dailyNote && (
+                  <div className="pt-1.5 border-t border-slate-800/80 text-slate-300 italic">
+                    “{activeDayReport.survey.dailyNote}”
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* AI KOÇ SEKMESİ */}
         {activeTab === 'coach' && (
           <div className="bg-slate-900 border border-slate-800 rounded-2xl flex flex-col h-[72vh]">
             <div className="p-4 border-b border-slate-800 flex items-center justify-between">
@@ -802,7 +1272,7 @@ create policy "Public access" on user_rehab_state for all using (true) with chec
                 <Bot className="w-5 h-5 text-emerald-400" />
                 <div>
                   <h2 className="font-bold text-sm text-white">Gemini AI Kişisel Fizik Tedavi & Spor Koçu</h2>
-                  <p className="text-xs text-slate-400">Ağrı skorlarını ve programını anlık bilir</p>
+                  <p className="text-xs text-slate-400">Ağrı skorlarını, su ve anket verilerini anlık bilir</p>
                 </div>
               </div>
             </div>
@@ -842,13 +1312,14 @@ create policy "Public access" on user_rehab_state for all using (true) with chec
         )}
       </main>
 
-      {/* ALT NAVİGASYON BARI */}
-      <nav className="fixed bottom-0 inset-x-0 bg-slate-900/95 backdrop-blur border-t border-slate-800 px-2 py-2 z-30">
-        <div className="max-w-3xl mx-auto grid grid-cols-4 gap-1">
+      {/* ALT NAVİGASYON BARI (5 SEKME) */}
+      <nav className="fixed bottom-0 inset-x-0 bg-slate-900/95 backdrop-blur border-t border-slate-800 px-1 py-2 z-30">
+        <div className="max-w-3xl mx-auto grid grid-cols-5 gap-1">
           {[
             { id: 'dashboard', label: 'Özet', icon: Activity },
             { id: 'workout', label: 'Antrenman', icon: Dumbbell },
             { id: 'nutrition', label: 'Su & Öğün', icon: Utensils },
+            { id: 'reports', label: 'Raporlar', icon: BarChart3 },
             { id: 'coach', label: 'AI Koç', icon: Bot }
           ].map((tab) => {
             const Icon = tab.icon;
@@ -862,7 +1333,7 @@ create policy "Public access" on user_rehab_state for all using (true) with chec
                 }`}
               >
                 <Icon className="w-5 h-5 mb-0.5" />
-                <span className="text-[11px] font-medium">{tab.label}</span>
+                <span className="text-[10px] font-medium">{tab.label}</span>
               </button>
             );
           })}
