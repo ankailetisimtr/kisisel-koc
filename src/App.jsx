@@ -3,7 +3,7 @@ import {
   Activity, Droplets, Dumbbell, Utensils, Bot, Settings, 
   CheckCircle2, Circle, RefreshCw, Coffee, AlertTriangle, 
   ShieldCheck, TrendingDown, Bell, Database, Key, Copy, 
-  Check, Send, Video, Flame, BarChart3, ClipboardCheck,
+  Check, Send, Flame, BarChart3, ClipboardCheck,
   Calendar, ChevronLeft, ChevronRight, RotateCcw, Scale,
   Layers, Share2, ShieldAlert, Plus, Bike, Footprints,
   ChevronDown, ChevronUp, FileText, TrendingUp, History,
@@ -276,18 +276,15 @@ export default function App() {
   const [wakeLockActive, setWakeLockActive] = useState(false);
   const [savedNoteToast, setSavedNoteToast] = useState(null);
 
-  // Ekstra Öğün / Makro Dengeleyici State'leri
   const [extraFoodName, setExtraFoodName] = useState('');
   const [extraKcal, setExtraKcal] = useState('');
   const [extraProtein, setExtraProtein] = useState('');
 
-  // Kardiyo Seans Kaydedici State'leri
   const [cardioType, setCardioType] = useState('Yürüyüş (Dış Mekan)');
   const [cardioDuration, setCardioDuration] = useState('');
   const [cardioDistance, setCardioDistance] = useState('');
   const [cardioNote, setCardioNote] = useState('');
 
-  // Raporlar ve Kilo/Bel Ölçüm State'leri
   const [reportMonth, setReportMonth] = useState(() => todayDateStr.slice(0, 7));
   const [selectedReportDate, setSelectedReportDate] = useState(todayDateStr);
   const [weightInput, setWeightInput] = useState('');
@@ -311,8 +308,8 @@ export default function App() {
       completedItems: {},
       completedSets: {},
       exerciseNotes: {},
-      prevExerciseNotes: {}, // Önceki seans ağırlık hafızası
-      extraMeals: [], // { date, name, kcal, protein }
+      prevExerciseNotes: {},
+      extraMeals: [],
       cardioLogs: [],
       dailySurvey: DEFAULT_SURVEY,
       bodyMetrics: [{ date: '2026-11-17', weight: 97.0, waist: 106 }],
@@ -367,7 +364,6 @@ export default function App() {
     }
   ]);
 
-  // Antrenman Sekmesinde Ekran Açık Tutma (Screen Wake Lock API)
   useEffect(() => {
     let wakeLock = null;
     const requestWakeLock = async () => {
@@ -535,7 +531,6 @@ export default function App() {
     });
   };
 
-  // Sayaç ve Titreşim + Ses Uyarısı
   useEffect(() => {
     if (timer.active && timer.seconds > 0) {
       timerRef.current = setTimeout(() => {
@@ -585,7 +580,6 @@ export default function App() {
     });
   };
 
-  // Ağırlık Notunu "Önceki Seans Referansı" olarak kilitleme
   const lockExerciseWeightNote = (exId) => {
     const val = (state.exerciseNotes?.[exId] || '').trim();
     if (!val) return;
@@ -754,7 +748,6 @@ export default function App() {
     }
   };
 
-  // JSON Tam Yedek İndirme & Yükleme
   const handleDownloadBackup = () => {
     const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
@@ -858,7 +851,6 @@ export default function App() {
   const waterPercent = Math.min(100, Math.round((state.waterMl / state.waterTargetMl) * 100));
   const currentSurvey = state.dailySurvey || DEFAULT_SURVEY;
 
-  // Günlük Makro Hesaplama
   const todayExtraMeals = (state.extraMeals || []).filter((m) => m.date === todayDateStr);
   const completedMealsKcal = MEAL_PLAN.reduce((sum, m) => (state.completedItems[m.id] ? sum + m.kcal : sum), 0);
   const completedMealsProtein = MEAL_PLAN.reduce((sum, m) => (state.completedItems[m.id] ? sum + m.protein : sum), 0);
@@ -869,7 +861,6 @@ export default function App() {
   const kcalPct = Math.min(100, Math.round((totalConsumedKcal / activePhase.kcalNum) * 100));
   const proteinPct = Math.min(100, Math.round((totalConsumedProtein / activePhase.proteinNum) * 100));
 
-  // Rapor, Trend Grafiği ve Vücut Ölçüm Hesaplamaları
   const allHistory = {
     ...(state.history || {}),
     [todayDateStr]: buildDailySnapshot(state, todayDateStr)
@@ -916,7 +907,6 @@ export default function App() {
     setReportMonth(nextStr);
   };
 
-  // Tek Tıkla Haftalık AI Koç Analizi
   const handleAnalyzeLast7DaysWithAI = async () => {
     const last7 = Object.values(allHistory)
       .sort((a, b) => b.date.localeCompare(a.date))
@@ -924,10 +914,10 @@ export default function App() {
 
     const summaryLines = last7.map(
       (d) =>
-        `${d.date}: Su ${d.waterMl}/${d.waterTargetMl}ml, Antrenman=${d.survey?.workoutStatus || d.workoutCount + ' hareket'}, Kardiyo=${d.cardioMinutes || 0}dk, Ağrı(Diz:${d.pain?.knee}, Aşil:${d.pain?.achilles}, Bilek:${d.pain?.wrist}), Not:"${d.survey?.dailyNote || ''}"`
+        `${d.date}: Su ${d.waterMl}/${d.waterTargetMl}ml, Antrenman=${d.survey?.workoutStatus || d.workoutCount + ' hareket'}, Fizyo=${d.physioCount}/4, Kardiyo=${d.cardioMinutes || 0}dk, Ağrı(Diz:${d.pain?.knee}, Aşil:${d.pain?.achilles}, Bilek:${d.pain?.wrist}), Not:"${d.survey?.dailyNote || ''}"`
     );
 
-    const prompt = `Son 7 günlük performans ve ağrı kayıtlarım aşağıdadır. Bunları analiz edip önümüzdeki hafta için: 1) Ağrı trendime göre yük artırmalı mıyım yoksa korumalı mıyım? 2) Su ve antrenman devamlılığım nasıl? 3) Somut 3 aksiyon önerisi ver:\n\n${summaryLines.join('\n')}`;
+    const prompt = `Son 7 günlük performans ve ağrı kayıtlarım aşağıdadır. Bunları analiz edip önümüzdeki hafta için: 1) Ağrı trendime göre yük artırmalı mıyım yoksa korumalı mıyım? 2) Su, fizik tedavi ve antrenman devamlılığım nasıl? 3) Somut 3 aksiyon önerisi ver:\n\n${summaryLines.join('\n')}`;
 
     setActiveTab('coach');
     await callGeminiWithPrompt(prompt, '📊 Son 7 günlük verilerimi analiz edip haftalık koçluk değerlendirmesi yapar mısın?');
@@ -969,6 +959,124 @@ export default function App() {
 alter table user_rehab_state enable row level security;
 drop policy if exists "Public access" on user_rehab_state;
 create policy "Public access" on user_rehab_state for all using (true) with check (true);`;
+
+  // Hem Günlük Antrenman Hem Fizik Tedavi Kartlarını Tek Standartta Çizen Bileşen
+  const renderExerciseCard = (ex, isPhysio = false) => {
+    const done = !!state.completedItems[ex.id];
+    const restricted = isExerciseRestricted(ex.riskArea);
+    const currentPhaseNum = state.currentPhase || 1;
+    const currentSets = ex.setsByPhase[currentPhaseNum];
+    const totalSetCount = ex.setCountByPhase[currentPhaseNum];
+    const setStates = state.completedSets?.[ex.id] || [];
+    const prevNote = state.prevExerciseNotes?.[ex.id];
+
+    return (
+      <div
+        key={ex.id}
+        className={`bg-slate-900 border rounded-2xl overflow-hidden ${
+          restricted ? 'border-rose-500/50' : done ? 'border-emerald-500/40' : 'border-slate-800'
+        }`}
+      >
+        <div className="p-4 space-y-2.5">
+          {restricted && (
+            <div className="bg-rose-500/15 border border-rose-500/30 rounded-xl p-2.5 text-xs text-rose-200 flex items-start gap-2">
+              <ShieldAlert className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
+              <div>
+                <strong>Bugün Kısıtlandı (Ağrı Skoru 5+):</strong> {ex.safeAlt}
+              </div>
+            </div>
+          )}
+
+          <div className="flex items-start justify-between gap-2">
+            <div onClick={() => toggleComplete(ex.id)} className="flex items-start gap-3 cursor-pointer">
+              {done ? <CheckCircle2 className="w-5 h-5 text-emerald-400 mt-0.5 shrink-0" /> : <Circle className="w-5 h-5 text-slate-600 mt-0.5 shrink-0" />}
+              <div>
+                <h3 className={`font-semibold text-sm ${done ? 'line-through text-slate-500' : restricted ? 'text-rose-200' : 'text-white'}`}>
+                  {ex.name}
+                </h3>
+                <p className="text-xs text-emerald-400 font-medium">
+                  {isPhysio && ex.target ? `${ex.target} • ` : ''}{currentSets}
+                </p>
+              </div>
+            </div>
+            <button
+              onClick={() => startTimer(ex.timerSec, ex.name, false)}
+              className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-emerald-600 text-xs font-semibold text-white shrink-0 transition"
+            >
+              ⏱️ {ex.timerSec} sn
+            </button>
+          </div>
+
+          {/* ÖNCEKİ SEANS REFERANSI */}
+          {prevNote && (
+            <div className="inline-flex items-center gap-1.5 bg-sky-500/10 border border-sky-500/25 text-sky-300 text-[11px] px-2.5 py-1 rounded-lg">
+              <History className="w-3.5 h-3.5" />
+              <span>Önceki Seans: <strong>{prevNote}</strong></span>
+            </div>
+          )}
+
+          {/* SET BAZLI İNTERAKTİF TAKİP */}
+          <div className="flex flex-wrap items-center gap-1.5">
+            {Array.from({ length: totalSetCount }, (_, sIdx) => {
+              const isSetDone = !!setStates[sIdx];
+              return (
+                <button
+                  key={sIdx}
+                  onClick={() => toggleSet(ex.id, sIdx, totalSetCount, ex.name, ex.restSec)}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition ${
+                    isSetDone
+                      ? 'bg-emerald-600 border-emerald-500 text-white'
+                      : 'bg-slate-950 border-slate-800 text-slate-400 hover:border-slate-600'
+                  }`}
+                >
+                  {isSetDone ? `✓ Set ${sIdx + 1}` : `Set ${sIdx + 1}`}
+                </button>
+              );
+            })}
+            <span className="text-[10px] text-slate-500 ml-1">(Set bitince {ex.restSec}s dinlenme başlar)</span>
+          </div>
+
+          <p className="text-xs text-amber-300/90 bg-amber-500/10 border border-amber-500/20 rounded-lg p-2.5">
+            {ex.note}
+          </p>
+
+          <div className="flex gap-2">
+            <input
+              type="text"
+              placeholder={isPhysio ? 'Not / hissiyat (Örn: Ağrısız tamamlandı)' : 'Bugünkü ağırlık / not (Örn: 7.5 kg x 12)'}
+              value={state.exerciseNotes[ex.id] || ''}
+              onChange={(e) =>
+                updateStateAndSync((prev) => ({
+                  ...prev,
+                  exerciseNotes: { ...prev.exerciseNotes, [ex.id]: e.target.value }
+                }))
+              }
+              className="flex-1 bg-slate-950 border border-slate-800 rounded-lg px-3 py-1.5 text-xs text-slate-200 placeholder-slate-600 focus:outline-none focus:border-emerald-500"
+            />
+            <button
+              onClick={() => lockExerciseWeightNote(ex.id)}
+              title="Bir sonraki seans referans olarak görünmesi için kaydet"
+              className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-sky-600 text-xs font-semibold text-slate-200 hover:text-white shrink-0 transition"
+            >
+              {savedNoteToast === ex.id ? 'Kaydedildi ✓' : 'Referans Yap'}
+            </button>
+          </div>
+        </div>
+
+        {ex.videoId && (
+          <div className="aspect-video w-full bg-black border-t border-slate-800">
+            <iframe
+              className="w-full h-full"
+              src={`https://www.youtube.com/embed/${ex.videoId}`}
+              title={ex.name}
+              allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+              allowFullScreen
+            />
+          </div>
+        )}
+      </div>
+    );
+  };
 
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100 pb-24 font-sans">
@@ -1277,96 +1385,21 @@ create policy "Public access" on user_rehab_state for all using (true) with chec
               </button>
             </div>
 
-            {/* GÜNLÜK FİZİK TEDAVİ RUTİNİ */}
-            <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-3">
-              <div className="flex items-center justify-between">
-                <h2 className="font-semibold text-sm text-white">Günlük Fizik Tedavi Rutini (15 Dk)</h2>
-                <button
-                  onClick={() => setActiveTab('workout')}
-                  className="text-xs text-emerald-400 hover:underline flex items-center gap-1"
-                >
-                  <Video className="w-3.5 h-3.5" /> Videoları Gör
-                </button>
-              </div>
-              <div className="space-y-2.5">
-                {PHYSIO_EXERCISES.map((ex) => {
-                  const done = !!state.completedItems[ex.id];
-                  const restricted = isExerciseRestricted(ex.riskArea);
-                  const currentPhaseNum = state.currentPhase || 1;
-                  const currentSets = ex.setsByPhase[currentPhaseNum];
-                  const totalSetCount = ex.setCountByPhase[currentPhaseNum];
-                  const setStates = state.completedSets?.[ex.id] || [];
-
-                  return (
-                    <div
-                      key={ex.id}
-                      className={`p-3 rounded-xl border transition space-y-2 ${
-                        restricted
-                          ? 'bg-rose-950/20 border-rose-500/40'
-                          : done
-                          ? 'bg-emerald-500/10 border-emerald-500/30 text-slate-400'
-                          : 'bg-slate-950 border-slate-800 text-slate-200'
-                      }`}
-                    >
-                      <div className="flex items-center justify-between">
-                        <div onClick={() => toggleComplete(ex.id)} className="flex items-center gap-3 cursor-pointer">
-                          {done ? <CheckCircle2 className="w-5 h-5 text-emerald-400 shrink-0" /> : <Circle className="w-5 h-5 text-slate-600 shrink-0" />}
-                          <div>
-                            <p className={`text-sm font-medium ${done ? 'line-through' : ''}`}>{ex.name}</p>
-                            <p className="text-xs text-slate-400">{ex.target} • {currentSets}</p>
-                          </div>
-                        </div>
-                        <button
-                          onClick={() => startTimer(ex.timerSec, ex.name, false)}
-                          className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-emerald-600 text-xs font-medium text-white transition"
-                        >
-                          ⏱️ {ex.timerSec}s
-                        </button>
-                      </div>
-
-                      <div className="flex flex-wrap gap-1.5 pt-0.5">
-                        {Array.from({ length: totalSetCount }, (_, sIdx) => {
-                          const isSetDone = !!setStates[sIdx];
-                          return (
-                            <button
-                              key={sIdx}
-                              onClick={() => toggleSet(ex.id, sIdx, totalSetCount, ex.name, ex.restSec)}
-                              className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition ${
-                                isSetDone
-                                  ? 'bg-emerald-600 border-emerald-500 text-white'
-                                  : 'bg-slate-900 border-slate-800 text-slate-400 hover:border-slate-600'
-                              }`}
-                            >
-                              {isSetDone ? `✓ Set ${sIdx + 1}` : `Set ${sIdx + 1}`}
-                            </button>
-                          );
-                        })}
-                      </div>
-
-                      {restricted && (
-                        <div className="text-[11px] text-rose-300 bg-rose-500/10 border border-rose-500/20 rounded-lg px-2.5 py-1.5 flex items-center gap-1.5">
-                          <ShieldAlert className="w-3.5 h-3.5 shrink-0" />
-                          <span><strong>Ağrı Koruması:</strong> {ex.safeAlt}</span>
-                        </div>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-
-            {/* BUGÜNÜN PROGRAM KARTI */}
+            {/* BUGÜNÜN PROGRAM KARTI (ANTRENMAN & FİZİK TEDAVİ) */}
             <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 flex items-center justify-between">
               <div>
                 <span className="text-xs text-emerald-400 font-semibold uppercase">Bugünün Programı ({todayName})</span>
                 <h3 className="font-bold text-white mt-0.5">{WORKOUT_DAYS[todayName]?.title}</h3>
+                <p className="text-xs text-slate-400 mt-0.5">
+                  Günlük Fizik Tedavi ({PHYSIO_EXERCISES.filter((p) => state.completedItems[p.id]).length}/{PHYSIO_EXERCISES.length} Tamam) + Antrenman Videoları
+                </p>
               </div>
               <button
                 onClick={() => {
                   setSelectedDay(todayName);
                   setActiveTab('workout');
                 }}
-                className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-sm font-semibold text-white transition"
+                className="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-sm font-semibold text-white transition shrink-0"
               >
                 Başla
               </button>
@@ -1374,7 +1407,7 @@ create policy "Public access" on user_rehab_state for all using (true) with chec
           </>
         )}
 
-        {/* ANTRENMAN SEKMESİ */}
+        {/* ANTRENMAN & FİZİK TEDAVİ SEKMESİ (TÜM KAYITLAR VE VİDEOLAR TEK YERDE) */}
         {activeTab === 'workout' && (
           <div className="space-y-4">
             <div className="flex gap-1.5 overflow-x-auto pb-1">
@@ -1411,123 +1444,10 @@ create policy "Public access" on user_rehab_state for all using (true) with chec
 
               {WORKOUT_DAYS[selectedDay].exercises.length === 0 ? (
                 <div className="bg-slate-900 border border-slate-800 rounded-2xl p-6 text-center text-slate-400 text-sm">
-                  Bugün aktif ağırlık antrenmanı yok. Aşağıdaki 15 dakikalık fizik tedavi rutinini uygulayıp dinlenebilirsin.
+                  Bugün aktif ağırlık antrenmanı yok. Aşağıdaki 15 dakikalık günlük fizik tedavi rutinini uygulayıp dinlenebilirsin.
                 </div>
               ) : (
-                WORKOUT_DAYS[selectedDay].exercises.map((ex) => {
-                  const done = !!state.completedItems[ex.id];
-                  const restricted = isExerciseRestricted(ex.riskArea);
-                  const currentPhaseNum = state.currentPhase || 1;
-                  const currentSets = ex.setsByPhase[currentPhaseNum];
-                  const totalSetCount = ex.setCountByPhase[currentPhaseNum];
-                  const setStates = state.completedSets?.[ex.id] || [];
-                  const prevNote = state.prevExerciseNotes?.[ex.id];
-
-                  return (
-                    <div
-                      key={ex.id}
-                      className={`bg-slate-900 border rounded-2xl overflow-hidden ${
-                        restricted ? 'border-rose-500/50' : 'border-slate-800'
-                      }`}
-                    >
-                      <div className="p-4 space-y-2.5">
-                        {restricted && (
-                          <div className="bg-rose-500/15 border border-rose-500/30 rounded-xl p-2.5 text-xs text-rose-200 flex items-start gap-2">
-                            <ShieldAlert className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
-                            <div>
-                              <strong>Bugün Kısıtlandı (Ağrı Skoru 5+):</strong> {ex.safeAlt}
-                            </div>
-                          </div>
-                        )}
-
-                        <div className="flex items-start justify-between gap-2">
-                          <div onClick={() => toggleComplete(ex.id)} className="flex items-start gap-3 cursor-pointer">
-                            {done ? <CheckCircle2 className="w-5 h-5 text-emerald-400 mt-0.5" /> : <Circle className="w-5 h-5 text-slate-600 mt-0.5" />}
-                            <div>
-                              <h3 className={`font-semibold text-sm ${done ? 'line-through text-slate-500' : restricted ? 'text-rose-200' : 'text-white'}`}>
-                                {ex.name}
-                              </h3>
-                              <p className="text-xs text-emerald-400 font-medium">{currentSets}</p>
-                            </div>
-                          </div>
-                          <button
-                            onClick={() => startTimer(ex.timerSec, ex.name, false)}
-                            className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-emerald-600 text-xs font-semibold text-white shrink-0"
-                          >
-                            ⏱️ {ex.timerSec} sn
-                          </button>
-                        </div>
-
-                        {/* ÖNCEKİ SEANS AĞIRLIK REFERANSI */}
-                        {prevNote && (
-                          <div className="inline-flex items-center gap-1.5 bg-sky-500/10 border border-sky-500/25 text-sky-300 text-[11px] px-2.5 py-1 rounded-lg">
-                            <History className="w-3.5 h-3.5" />
-                            <span>Önceki Seans: <strong>{prevNote}</strong></span>
-                          </div>
-                        )}
-
-                        {/* SET BAZLI İNTERAKTİF TAKİP */}
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          {Array.from({ length: totalSetCount }, (_, sIdx) => {
-                            const isSetDone = !!setStates[sIdx];
-                            return (
-                              <button
-                                key={sIdx}
-                                onClick={() => toggleSet(ex.id, sIdx, totalSetCount, ex.name, ex.restSec)}
-                                className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition ${
-                                  isSetDone
-                                    ? 'bg-emerald-600 border-emerald-500 text-white'
-                                    : 'bg-slate-950 border-slate-800 text-slate-400 hover:border-slate-600'
-                                }`}
-                              >
-                                {isSetDone ? `✓ Set ${sIdx + 1}` : `Set ${sIdx + 1}`}
-                              </button>
-                            );
-                          })}
-                          <span className="text-[10px] text-slate-500 ml-1">(Set bitince {ex.restSec}s dinlenme başlar)</span>
-                        </div>
-
-                        <p className="text-xs text-amber-300/90 bg-amber-500/10 border border-amber-500/20 rounded-lg p-2.5">
-                          {ex.note}
-                        </p>
-
-                        <div className="flex gap-2">
-                          <input
-                            type="text"
-                            placeholder="Bugünkü ağırlık / not (Örn: 7.5 kg x 12)"
-                            value={state.exerciseNotes[ex.id] || ''}
-                            onChange={(e) =>
-                              updateStateAndSync((prev) => ({
-                                ...prev,
-                                exerciseNotes: { ...prev.exerciseNotes, [ex.id]: e.target.value }
-                              }))
-                            }
-                            className="flex-1 bg-slate-950 border border-slate-800 rounded-lg px-3 py-1.5 text-xs text-slate-200 placeholder-slate-600 focus:outline-none focus:border-emerald-500"
-                          />
-                          <button
-                            onClick={() => lockExerciseWeightNote(ex.id)}
-                            title="Bir sonraki hafta referans olarak görünmesi için kaydet"
-                            className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-sky-600 text-xs font-semibold text-slate-200 hover:text-white shrink-0 transition"
-                          >
-                            {savedNoteToast === ex.id ? 'Kaydedildi ✓' : 'Referans Yap'}
-                          </button>
-                        </div>
-                      </div>
-
-                      {ex.videoId && (
-                        <div className="aspect-video w-full bg-black border-t border-slate-800">
-                          <iframe
-                            className="w-full h-full"
-                            src={`https://www.youtube.com/embed/${ex.videoId}`}
-                            title={ex.name}
-                            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                            allowFullScreen
-                          />
-                        </div>
-                      )}
-                    </div>
-                  );
-                })
+                WORKOUT_DAYS[selectedDay].exercises.map((ex) => renderExerciseCard(ex, false))
               )}
             </div>
 
@@ -1602,33 +1522,17 @@ create policy "Public access" on user_rehab_state for all using (true) with chec
               )}
             </div>
 
-            {/* FİZİK TEDAVİ VİDEOLARI */}
+            {/* GÜNLÜK FİZİK TEDAVİ RUTİNİ & VİDEOLARI (TEK MERKEZ) */}
             <div className="pt-2 space-y-3">
-              <h2 className="font-bold text-sm text-slate-300 uppercase tracking-wider">Her Gün Yapılacak Fizik Tedavi Videoları</h2>
-              {PHYSIO_EXERCISES.map((ex) => (
-                <div key={ex.id} className="bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden">
-                  <div className="p-4 flex items-center justify-between">
-                    <div>
-                      <h3 className="font-semibold text-sm text-white">{ex.name}</h3>
-                      <p className="text-xs text-slate-400">{ex.note}</p>
-                    </div>
-                    <button
-                      onClick={() => startTimer(ex.timerSec, ex.name, false)}
-                      className="px-3 py-1.5 rounded-lg bg-emerald-600/20 border border-emerald-500/30 text-emerald-400 text-xs font-semibold shrink-0"
-                    >
-                      ⏱️ {ex.timerSec} sn
-                    </button>
-                  </div>
-                  <div className="aspect-video w-full bg-black border-t border-slate-800">
-                    <iframe
-                      className="w-full h-full"
-                      src={`https://www.youtube.com/embed/${ex.videoId}`}
-                      title={ex.name}
-                      allowFullScreen
-                    />
-                  </div>
-                </div>
-              ))}
+              <div className="flex items-center justify-between">
+                <h2 className="font-bold text-sm text-emerald-400 uppercase tracking-wider">
+                  Her Gün Yapılacak Fizik Tedavi Rutini & Videoları (15 Dk)
+                </h2>
+                <span className="text-xs font-semibold text-slate-400">
+                  {PHYSIO_EXERCISES.filter((p) => state.completedItems[p.id]).length} / {PHYSIO_EXERCISES.length} Tamamlandı
+                </span>
+              </div>
+              {PHYSIO_EXERCISES.map((ex) => renderExerciseCard(ex, true))}
             </div>
           </div>
         )}
@@ -1636,7 +1540,6 @@ create policy "Public access" on user_rehab_state for all using (true) with chec
         {/* SU, MAKRO & ÖĞÜN SEKMESİ */}
         {activeTab === 'nutrition' && (
           <div className="space-y-4">
-            {/* SU TAKİBİ */}
             <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-4">
               <div className="flex items-center justify-between">
                 <div>
@@ -1696,7 +1599,7 @@ create policy "Public access" on user_rehab_state for all using (true) with chec
               </div>
             </div>
 
-            {/* GÜNLÜK KALORİ & PROTEİN MAKRO BARI + EKSTRA ÖĞÜN DENGELEYİCİ */}
+            {/* GÜNLÜK KALORİ & PROTEİN MAKRO BARI */}
             <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-3">
               <h2 className="font-bold text-sm text-white">Günlük Kalori & Protein Makro Dengesi</h2>
               <div className="grid grid-cols-2 gap-3">
@@ -1725,7 +1628,6 @@ create policy "Public access" on user_rehab_state for all using (true) with chec
                 </div>
               </div>
 
-              {/* Ekstra / Plan Dışı Öğün Ekleme */}
               <div className="grid grid-cols-4 gap-1.5 pt-1">
                 <input
                   type="text"
@@ -1770,7 +1672,7 @@ create policy "Public access" on user_rehab_state for all using (true) with chec
               )}
             </div>
 
-            {/* GÜNLÜK BESLENME PLANI & AKILLI ÖĞÜN ALTERNATİFLERİ */}
+            {/* GÜNLÜK BESLENME PLANI & ALTERNATİFLER */}
             <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-3">
               <div className="flex items-center justify-between">
                 <h2 className="font-bold text-sm text-white">Günlük Beslenme Planı ({activePhase.kcal} | {activePhase.protein} Protein)</h2>
@@ -1821,7 +1723,6 @@ create policy "Public access" on user_rehab_state for all using (true) with chec
         {/* RAPORLAR, GRAFİKLER & VÜCUT ÖLÇÜM SEKMESİ */}
         {activeTab === 'reports' && (
           <div className="space-y-4">
-            {/* TEK TIKLA HAFTALIK AI KOÇ ANALİZİ */}
             <button
               onClick={handleAnalyzeLast7DaysWithAI}
               className="w-full py-3 px-4 rounded-2xl bg-gradient-to-r from-emerald-600 to-sky-600 hover:from-emerald-500 hover:to-sky-500 text-white text-xs font-bold shadow-lg flex items-center justify-center gap-2 transition"
@@ -1830,7 +1731,6 @@ create policy "Public access" on user_rehab_state for all using (true) with chec
               Son 7 Günlük Verilerimi AI Koç&apos;a Analiz Ettir & Haftalık Plan Al
             </button>
 
-            {/* HAFTALIK KİLO & BEL ÇEVRESİ TAKİBİ */}
             <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-3">
               <div className="flex items-center justify-between">
                 <h2 className="font-bold text-sm text-white flex items-center gap-2">
@@ -1884,7 +1784,6 @@ create policy "Public access" on user_rehab_state for all using (true) with chec
               </div>
             </div>
 
-            {/* AY SEÇİCİ & DIŞA AKTARMA */}
             <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-3">
               <div className="flex items-center justify-between">
                 <button
@@ -1917,7 +1816,6 @@ create policy "Public access" on user_rehab_state for all using (true) with chec
               </button>
             </div>
 
-            {/* AYLIK ÖZET KARTLARI */}
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
               <div className="bg-slate-900 border border-slate-800 rounded-2xl p-3.5">
                 <span className="text-[11px] text-slate-400">Aylık Toplam Su</span>
@@ -1944,7 +1842,6 @@ create policy "Public access" on user_rehab_state for all using (true) with chec
               </div>
             </div>
 
-            {/* GÖRSEL TREND GRAFİKLERİ */}
             {trendEntries.length > 0 && (
               <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-4">
                 <div className="flex items-center justify-between">
@@ -2012,7 +1909,6 @@ create policy "Public access" on user_rehab_state for all using (true) with chec
               </div>
             )}
 
-            {/* AYLIK TAKVİM MATRİSİ */}
             <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-3">
               <div className="flex items-center justify-between">
                 <h3 className="font-semibold text-sm text-white">Aylık Günlük Takip Çizelgesi</h3>
@@ -2054,14 +1950,13 @@ create policy "Public access" on user_rehab_state for all using (true) with chec
               </div>
             </div>
 
-            {/* SEÇİLİ GÜNÜN DETAYLI RAPORU */}
             <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-3">
               <div className="flex items-center justify-between border-b border-slate-800 pb-2.5">
                 <div>
                   <h3 className="font-bold text-sm text-white">
                     {activeDayReport.date} ({activeDayReport.dayName}) Günlük Raporu
                   </h3>
-                  <p className="text-xs text-slate-400">Su, Antrenman Setleri, Kardiyo ve Anket Özeti</p>
+                  <p className="text-xs text-slate-400">Su, Antrenman Setleri, Fizik Tedavi ve Anket Özeti</p>
                 </div>
                 {activeDayReport.date === todayDateStr && (
                   <span className="text-[10px] bg-emerald-500/20 text-emerald-400 px-2 py-0.5 rounded-full font-semibold">Bugün</span>
@@ -2078,7 +1973,7 @@ create policy "Public access" on user_rehab_state for all using (true) with chec
                 <div className="bg-slate-950 border border-slate-800 rounded-xl p-2.5">
                   <span className="text-[11px] text-slate-400 block">Aktivite</span>
                   <span className="text-xs font-bold text-emerald-400">
-                    {activeDayReport.workoutCount} Hareket • {activeDayReport.cardioMinutes || 0} dk Kardiyo
+                    {activeDayReport.workoutCount} Hareket • {activeDayReport.physioCount} Fizyo
                   </span>
                 </div>
                 <div className="bg-slate-950 border border-slate-800 rounded-xl p-2.5">
@@ -2261,7 +2156,6 @@ create policy "Public access" on user_rehab_state for all using (true) with chec
                 />
               </div>
 
-              {/* HIZLI CİHAZ AKTARIM KODU */}
               <div className="bg-slate-950 border border-slate-800 rounded-xl p-3 space-y-2">
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-semibold text-slate-300 flex items-center gap-1.5">
@@ -2292,7 +2186,6 @@ create policy "Public access" on user_rehab_state for all using (true) with chec
                 </div>
               </div>
 
-              {/* TAM VERİ YEDEKLEME (JSON) */}
               <div className="grid grid-cols-2 gap-2">
                 <button
                   onClick={handleDownloadBackup}
